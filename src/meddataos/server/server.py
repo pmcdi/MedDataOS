@@ -16,7 +16,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from meddataos.core.model import settings_from_env
+from meddataos.core.model import MODEL_APIS, settings_from_env
 from meddataos.server import dispatch, routes
 from meddataos.server.state import APP_ROOT, state
 
@@ -123,6 +123,14 @@ def main() -> None:
 
     state.harness = not args.agent_url
     state.agent_url = (args.agent_url or "").rstrip("/") or None
+    api = settings_from_env().api
+
+    # Checked before serving: an unknown API otherwise starts cleanly and fails on
+    # the first question.
+    if state.harness and api not in MODEL_APIS:
+        raise SystemExit(
+            f"HARNESS_MODEL_API={api!r} is not known; use {' or '.join(MODEL_APIS)}"
+        )
     root = state.open(args.folder)
     app.mount("/case", StaticFiles(directory=str(root)), name="case")
 

@@ -1267,18 +1267,14 @@ class Question:
 
     async def answer(self) -> None:
         """Ask, then send refused answers back until one passes or retries run out."""
-        history = state.sessions[self.session_id].history
-        conversation = Conversation(
-            [{"role": "system", "content": self._instructions()}]
-            + [{"role": turn["role"], "content": turn["content"]} for turn in history],
-            self.session_id,
-            tools=router_tools(),
-            consult=self._has_subagents(),
-            answer_format=self._answer_format,
-        )
         problem = ""
 
+        # Setting up can fail too, such as on an unknown model API. Inside the try,
+        # that is delivered as a failed answer; before it, the session stayed busy
+        # with no answer and refused every later message.
         try:
+            conversation = self._conversation()
+
             for attempt in range(1, self.MAX_REVISIONS + 2):
                 sent = _strip_fence(await conversation.reply())
 
@@ -1332,6 +1328,18 @@ class Question:
         finally:
             state.consults.pop(self.session_id, None)
             state.findings.pop(self.session_id, None)
+
+    def _conversation(self) -> Conversation:
+        """The router conversation: instructions, the chat so far, and the tools."""
+        history = state.sessions[self.session_id].history
+        return Conversation(
+            [{"role": "system", "content": self._instructions()}]
+            + [{"role": turn["role"], "content": turn["content"]} for turn in history],
+            self.session_id,
+            tools=router_tools(),
+            consult=self._has_subagents(),
+            answer_format=self._answer_format,
+        )
 
     @staticmethod
     def _has_subagents() -> bool:
@@ -1483,19 +1491,20 @@ class PatientCard:
 
     async def fill(self) -> None:
         """Ask the agent for the card and store whatever the files support."""
-        conversation = Conversation(
-            [
-                {
-                    "role": "system",
-                    "content": (f"{self.PROMPT}\n{resources_line()}"),
-                },
-                {"role": "user", "content": "Fill in the patient card."},
-            ],
-            "",
-            max_steps=self.MAX_STEPS,
-        )
-
         try:
+            # Built inside the try: a setup error leaves the card as the folder
+            # name, with a log line, instead of a task that fails unseen.
+            conversation = Conversation(
+                [
+                    {
+                        "role": "system",
+                        "content": (f"{self.PROMPT}\n{resources_line()}"),
+                    },
+                    {"role": "user", "content": "Fill in the patient card."},
+                ],
+                "",
+                max_steps=self.MAX_STEPS,
+            )
             profile = Profile.from_agent(
                 json.loads(_strip_fence(await conversation.reply()))
             )

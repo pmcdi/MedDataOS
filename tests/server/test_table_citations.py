@@ -382,6 +382,42 @@ def test_an_exec_run_is_recorded_only_for_an_open_question(monkeypatch):
     assert server_case.remember_output("closed", "exec", {}, output) is None
 
 
+def test_an_exec_run_recorded_during_a_read_keeps_its_own_token(monkeypatch):
+    # Two subagents run at once: one agent's note read is still building its
+    # record on a worker thread when another agent's exec run is recorded on the
+    # event loop. Each must keep its own token, or the read overwrites the run.
+    from meddataos.server.state import state
+
+    note = {
+        "id": "note:1",
+        "modality": "note",
+        "label": "completion",
+        "web_path": "/case/completion.txt",
+    }
+    output = {"exit_code": 0, "stdout": "GTVp 2.25 mL\n", "stderr": ""}
+    exec_tokens = []
+
+    def span_while_exec_is_recorded(ref, tool, args, result):
+        exec_tokens.append(
+            server_case.remember_output("s1", "exec", {"command": "python x"}, output)
+        )
+        return {"start": 0, "end": 9, "origin": 0, "text": "Completed"}
+
+    monkeypatch.setattr(state, "pending", {"s1"})
+    monkeypatch.setattr(state, "calls", {})
+    monkeypatch.setattr(server_case, "files", lambda: [note])
+    monkeypatch.setattr(server_case, "_call_span", span_while_exec_is_recorded)
+
+    read_token = server_case._remember(
+        "s1", "fetch", {"resource_id": "note:1", "view": "text"}, {"text": "x"}, "notes"
+    )
+    calls = state.calls["s1"]
+
+    assert exec_tokens[0] != read_token
+    assert calls[exec_tokens[0]]["output"] == output
+    assert calls[read_token]["modality"] == "note"
+
+
 # ── A cited volume shows a slice of its series ──────────────────────────────
 
 

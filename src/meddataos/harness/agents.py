@@ -43,6 +43,7 @@ from typing import Any
 from meddataos.core import config, registry
 from meddataos.core.datactrl.types import Modality
 from meddataos.core.model import (
+    MODEL_APIS,
     ModelClient,
     ModelSettings,
     client_from_settings,
@@ -74,7 +75,6 @@ MODEL_KEYS = {
     "model": "model",
     "reasoning_effort": "reasoning_effort",
 }
-MODEL_APIS = ("chat", "responses")
 
 AGENT_KEYS = frozenset(
     {
