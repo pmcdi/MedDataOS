@@ -36,7 +36,7 @@ CASE = Path(
     os.getenv("MEDDATAOS_RADCURE_CASE")
     or REPO.parent / "med-datactrl" / "data" / "rawdata" / "RADCURE-0006"
 )
-SKILL_MARK = "# DICOM and radiology"
+AGENT_MARK = "# Imaging analyst"
 SEGMENT = "mcp__totalseg__segment"
 
 pytestmark = pytest.mark.skipif(
@@ -105,7 +105,7 @@ class ScriptedModels(BaseHTTPRequestHandler):
         if instructions.startswith("You fill in the patient card"):
             return output_message("{}")
 
-        if SKILL_MARK in instructions:
+        if AGENT_MARK in instructions:
             return self.subagent(body, instructions, outputs)
 
         if not outputs:

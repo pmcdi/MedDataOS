@@ -81,6 +81,7 @@ class ParsedAnswer:
     response: str
     citations: list[dict[str, Any]] = field(default_factory=list)
     is_json: bool = False
+    discrepancies: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -107,7 +108,7 @@ def load_questions(folder: Path) -> list[dict[str, Any]]:
 
 
 def parse_answer(content: str) -> ParsedAnswer:
-    """The response text and citations of a delivered answer."""
+    """The response text, citations and disagreements of a delivered answer."""
     text = content.strip()
 
     # A fenced reply is unwrapped the same way the server does for display.
@@ -128,7 +129,15 @@ def parse_answer(content: str) -> ParsedAnswer:
     citations = [
         item for item in parsed.get("citations") or [] if isinstance(item, dict)
     ]
-    return ParsedAnswer(response=response, citations=citations, is_json=True)
+    discrepancies = [
+        item for item in parsed.get("discrepancies") or [] if isinstance(item, dict)
+    ]
+    return ParsedAnswer(
+        response=response,
+        citations=citations,
+        is_json=True,
+        discrepancies=discrepancies,
+    )
 
 
 def date_spellings(iso_date: str) -> list[str]:
@@ -210,8 +219,14 @@ def check(item: dict[str, Any], answer: ParsedAnswer) -> Checks:
 
 
 def conflict_attributes(answer: ParsedAnswer) -> set[str]:
-    """Attributes the answer's note citations flag as disagreeing."""
-    attributes = set()
+    """Attributes the answer flags as disagreeing.
+
+    Two notes disagree in a note citation's ``conflicts``, and other sources in the
+    answer's own ``discrepancies``. The answer is right either way.
+    """
+    attributes = {
+        str(item["attribute"]) for item in answer.discrepancies if item.get("attribute")
+    }
 
     for citation in answer.citations:
         for conflict in citation.get("conflicts") or []:

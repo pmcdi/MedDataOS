@@ -115,6 +115,20 @@ def test_abstention_wording_is_recognised():
     assert not looks_like_abstention("The HbA1c was 6.2% on 2020-01-15.")
 
 
+def test_a_disagreement_between_sources_counts_as_a_conflict():
+    answer = parse_answer(
+        json.dumps(
+            {
+                "response": "Smoking is disputed [cite:notes.1].",
+                "citations": [{"kind": "note"}],
+                "discrepancies": [{"attribute": "social_history.smoking"}],
+            }
+        )
+    )
+
+    assert conflict_attributes(answer) == {"social_history.smoking"}
+
+
 def test_conflicts_are_read_from_note_citations():
     answer = parse_answer(
         json.dumps(

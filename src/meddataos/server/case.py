@@ -209,6 +209,12 @@ class Case:
 
         return found
 
+    def modality_of(self, resource_id: object) -> str | None:
+        """The kind of file a resource id names, or None when it names none."""
+        ref = self._file_by_id(resource_id)
+        modality = ref.get("modality") if ref else None
+        return str(modality) if modality else None
+
     def _file_by_id(self, resource_id: object) -> dict | None:
         if not isinstance(resource_id, str) or not resource_id:
             return None

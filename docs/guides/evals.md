@@ -60,7 +60,7 @@ Questions are in `evals/questions/<area>.json`:
 - **`expect`** is a list of groups; the answer must match one alternative in every group. An alternative is a lowercase substring, `re:<regex>`, or `date:YYYY-MM-DD` (matched in the usual spellings). For example `[["re:\\b17\\b"]]` for a MELD of 17.
 - **`expect_number`** passes when a number in the range is written next to one of the units, as above.
 - **`expect_abstain: true`** passes when the answer says the files do not hold it.
-- **`expect_conflict`** passes when the answer reports a disagreement on that attribute, such as `"tumor.size_cm"`.
+- **`expect_conflict`** passes when the answer reports a disagreement on that attribute (in a note citation's `conflicts`, or in `discrepancies`), such as `"tumor.size_cm"`.
 - **`why`** records where the expected answer comes from, so someone can check it later.
 
 Derive the expected answer independently of MedDataOS (from the file, or a separate calculation), and record how in `why`. An expected value copied from a MedDataOS answer only tests that it repeats itself.

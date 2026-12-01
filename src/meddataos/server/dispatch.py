@@ -33,13 +33,17 @@ from meddataos.core.verifier import Answer, Contract, schema
 from meddataos.core.workspace import offload_payloads, workspace_for
 from meddataos.harness.agents import (
     AGENTS_DIR,
+    READ_TOOLS,
     Agent,
+    colleagues,
+    granted,
     load_agents,
-    offered_tools,
     spawn_tool,
 )
+from meddataos.harness.grants import missing
 from meddataos.harness.mcp import summary as mcp_summary
 from meddataos.harness.outbound import OutboundScreen
+from meddataos.harness.skills import Skill
 from meddataos.harness.tools import HarnessTools
 from meddataos.server import findings, store
 from meddataos.server.case import Profile, case
@@ -241,6 +245,10 @@ MAX_CONSULTS = 8
 # What a consult step keeps of the question and the reply, for the trace.
 MAX_STEP_TEXT = 700
 
+# Navigation that only lists what a case holds. The rest (a note search, the
+# ledger, a look at a slice) returns something about the patient.
+LISTING_TOOLS = frozenset({"dicom_tree", "dicom_groups", "links"})
+
 
 def _consults(session_id: str) -> dict:
     """The consult book for the open question: calls made, counts, and failures."""
@@ -275,13 +283,15 @@ class Conversation(ToolLoop):
         harness_tool_names: Iterable[str] | None = None,
         offload: bool | None = None,
         parent_step: str | None = None,
+        scope: frozenset[str] | None = None,
     ) -> None:
         """The messages so far, plus how tool calls and the answer format work.
 
         ``by`` names who this conversation is with, and so who made its reads.
         ``harness_tool_names`` are the harness tools it may run (by default all of
         them for the harness's router, none otherwise). ``offload`` saves payloads
-        to the workspace (by default for the harness's router only).
+        to the workspace (by default for the harness's router only). ``scope`` is
+        the kinds of case file it may open, or None for every kind.
         """
         super().__init__(
             messages,
@@ -298,6 +308,19 @@ class Conversation(ToolLoop):
         self.activity = activity
         self.by = by
         self.parent_step = parent_step
+        self.scope = scope
+        # What a subagent may run: the tools it was offered. The router may run
+        # every case tool.
+        self.granted = (
+            None
+            if by == "router"
+            else {tool["function"]["name"] for tool in self.tools}
+        )
+        # Cite tokens of the calls made here. Two runs of one agent share its
+        # name, so the name alone cannot tell whose read a token is.
+        self.tokens: list[str] = []
+        self.used_reference = False
+        self.saw_patient = False
         harness_router = state.harness and by == "router"
 
         if harness_tool_names is None:
@@ -307,6 +330,44 @@ class Conversation(ToolLoop):
         # Only the harness's own models get payloads as workspace paths. An
         # external agent at --agent-url decodes the base64 it is sent itself.
         self.offload = harness_router if offload is None else offload
+
+    def own_calls(self) -> dict[str, dict]:
+        """The reads and derived runs this conversation made, by cite token."""
+        calls = state.calls.get(self.session_id, {})
+        return {token: calls[token] for token in self.tokens if token in calls}
+
+    @property
+    def background_only(self) -> bool:
+        """Whether its answer can only be about reference material.
+
+        It looked some up, and has seen nothing that says anything about the
+        patient. A search is not a read, but what it returns is about the patient.
+        """
+        return self.used_reference and not self.saw_patient
+
+    def _refusal(self, name: str, arguments: dict) -> str | None:
+        """Why a subagent may not make this call, or None when it may.
+
+        Showing a model only its tools does not stop it from naming another one,
+        so the grant is checked here as well. And describe and fetch read every
+        kind of file, so a grant alone cannot keep an agent to its own kind.
+        """
+        if self.granted is not None and name not in self.granted:
+            return f"{self.by} is not granted {name}."
+
+        if self.scope is None or name not in READ_TOOLS:
+            return None
+
+        modality = case.modality_of(arguments.get("resource_id"))
+
+        # An id that names no file gets the tool's own error.
+        if modality is None or modality in self.scope:
+            return None
+
+        return (
+            f"{self.by} does not read {modality} files. If the task needs one, put "
+            "what you lack under needs."
+        )
 
     async def _record(self, step: dict) -> None:
         """Record one step, tagged with the subagent that made it.
@@ -437,6 +498,13 @@ class Conversation(ToolLoop):
         if name == "spawn_subagent":
             return await self._spawn(arguments)
 
+        refusal = self._refusal(name, arguments)
+
+        if refusal is not None:
+            refused = _tool_error(name, refusal)
+            await self._tool_step(name, arguments, refused)
+            return refused
+
         # References and skills read nothing from the case, so they run here
         # without a cite token. Only the harness's own model is offered them.
         if name in self.harness_tool_names:
@@ -455,8 +523,22 @@ class Conversation(ToolLoop):
         result = await asyncio.to_thread(
             case.run, name, arguments, self.session_id, self.by
         )
+        self._note_source(name, result)
         await self._finish_tool(step_id, name, arguments, result)
         return result
+
+    def _note_source(self, name: str, result: dict) -> None:
+        """Remember what a call that worked returned, and its cite token."""
+        if result.get("status") != "ok":
+            return
+
+        if evidence_of(name) is Evidence.BACKGROUND:
+            self.used_reference = True
+        elif name not in LISTING_TOOLS:
+            self.saw_patient = True
+
+        if isinstance(result.get("cite"), str):
+            self.tokens.append(result["cite"])
 
     async def _run_harness_tool(self, name: str, arguments: dict) -> dict:
         """Run one of the harness's tools, shown as a step like any other.
@@ -494,6 +576,7 @@ class Conversation(ToolLoop):
             if token:
                 result = {**result, "cite": token}
 
+        self._note_source(name, result)
         await self._finish_tool(step_id, name, arguments, result)
         return result
 
@@ -819,10 +902,10 @@ def harness_tools() -> HarnessTools:
 _agents: dict[str, Agent] | None = None
 
 
-def offered_agents() -> dict[str, Agent]:
-    """Agents the harness router may spawn, built on first use.
+def loaded_agents() -> dict[str, Agent]:
+    """Each file in ``agents/``, unless ``[agent.<name>]`` sets ``enabled = false``.
 
-    Each file in ``agents/``, unless ``[agent.<name>]`` sets ``enabled = false``.
+    Built on first use and kept for the process.
     """
     global _agents
 
@@ -843,6 +926,20 @@ def offered_agents() -> dict[str, Agent]:
     return _agents
 
 
+def offered_agents() -> dict[str, Agent]:
+    """Agents the router may spawn on this case.
+
+    One whose kinds of file the case does not hold is left out: it would have
+    nothing to read.
+    """
+    present = {item.get("modality") for item in case.files()}
+    return {
+        name: agent
+        for name, agent in loaded_agents().items()
+        if not agent.reads or agent.reads & present
+    }
+
+
 def router_tools() -> list[dict]:
     """Datactrl tools, plus the harness's own tools with --harness.
 
@@ -854,15 +951,11 @@ def router_tools() -> list[dict]:
         harness = harness_tools()
         tools += harness.definitions()
         agents = offered_agents()
+        # load_skill may name an agent: only one the router can spawn here.
+        harness.agents = agents
 
         if agents:
-            tools.append(
-                spawn_tool(
-                    agents,
-                    harness.mcp.tools,
-                    sandbox=harness.sandbox_problem is None,
-                )
-            )
+            tools.append(spawn_tool(agents, harness.skills, harness.availability()))
 
     return tools
 
@@ -896,27 +989,77 @@ def subagent_request(question: str, context: str, resource_ids: list[str]) -> st
     return "\n\n".join(parts)
 
 
-def subagent_instructions() -> str:
-    """Prompt for a subagent: cite case files, and do not start other agents."""
+def subagent_rules() -> str:
+    """What every subagent is held to, whoever it is.
+
+    Its role is its agent file, and how to do the work is its skills. What is
+    here is enforced by the server, so it is said once and the same for all.
+    """
     return "\n".join(
         [
-            "You are a subagent answering one question about one patient's medical "
-            "files. "
-            "Use the tools to read the files when you need them. "
-            "Ground your answer in the files. "
-            "Do not start another subagent.",
-            f"Citation rule: {Contract.specialist_rule()}",
-            f"Answer schema, with examples: {schema.prompt_schema()}",
-            "Beside response and citations, the JSON may carry: abstentions, a list "
-            "of what your files do not say; needs, a list of what you lack to "
-            'answer, each {"what": ..., "why": ...}; and facts, the keyed values '
-            'behind your citations, each {"key": "lab.afp", "value": ..., '
-            '"unit": ..., "date": "YYYY-MM-DD", "cite": the marker it belongs to}. '
-            "A reply with needs or abstentions and nothing to cite has an empty "
-            "citations list.",
-            resources_line(),
+            "You are a subagent. You answer one task about one patient's medical "
+            "files for a router, which sees what you return and nothing you read. "
+            "Report what the files show. Do not diagnose, stage, advise or estimate "
+            "beyond them. Not documented is not the same as absent: say which it is.",
+            f"Citation rule: {Contract.RULE}",
+            f"Answer schema, with examples: {schema.subagent_schema()}",
+            "Every claim about the patient is cited, to a read or a computed run you "
+            "made. With nothing to cite, leave citations empty and fill abstentions "
+            "or needs: the router is shown those, not the response. Only an answer "
+            "from reference pages alone is plain text.",
         ]
     )
+
+
+def run_notes(
+    agent: Agent,
+    tool_names: list[str],
+    unusable: list[tuple[str, str]],
+    skills: Iterable[Skill] = (),
+) -> str:
+    """What is true of this run of an agent: what it can cite, lacks, and may open.
+
+    A skill is written once for every agent that carries it, and the router too,
+    so its text can name a tool this agent is not granted or that is down. Its
+    ``uses`` are not checked at startup, so the run says which steps are closed.
+    """
+    lines = [
+        "This run:",
+        citing_rule(tool_names),
+        f"You have {agent.max_steps} turns, and one turn can hold several tool "
+        "calls. Answer before they run out.",
+    ]
+
+    if unusable:
+        listed = "; ".join(f"{name} ({reason})" for name, reason in unusable)
+        lines.append(
+            f"Skills you cannot use in this run: {listed}. If the task needs one, "
+            "say so under needs. Do not estimate instead."
+        )
+
+    closed = [
+        f"{', '.join(lacking)} ({skill.name})"
+        for skill in skills
+        if (lacking := missing(skill.uses, tool_names))
+    ]
+
+    if closed:
+        lines.append(
+            f"Tools your skills name that you cannot call: {'; '.join(closed)}. "
+            "Skip the steps that need them and take another route the skill "
+            "gives; if none is left, say under needs what you lack."
+        )
+
+    if agent.not_for:
+        lines.append(f"Not yours: {agent.not_for}.")
+
+    others = colleagues(offered_agents(), agent.name)
+
+    if others:
+        lines.append(f"Other agents, to name under from in a need: {others}")
+
+    lines.append(resources_line(agent.reads))
+    return "\n".join(lines)
 
 
 async def consult_subagent(
@@ -932,11 +1075,12 @@ async def consult_subagent(
     ``parent_step`` is the step id of this run, which the agent's own steps
     carry so the page can group them under it.
 
-    The system prompt is the subagent rules, then the agent's body, then each
-    skill it lists. It is offered the case and harness tools plus connected
-    MCP tools, filtered by its grant. A granted tool that is not available is
-    left out. Its reply is checked and kept as findings, exactly as the
-    router's own answer is. Finding ids are ``<agent>.<n>``, such as ``dicom.1``.
+    The system prompt is the subagent rules, the agent's body, each of its skills
+    whose tools are offered, and what is true of this run. It is offered the case
+    and harness tools plus connected MCP tools, filtered by its grant, and may
+    open only the kinds of file it reads. Its reply is checked and kept as
+    findings, exactly as the router's own answer is. Finding ids are
+    ``<agent>.<n>``, such as ``dicom.1``.
     """
     name = f"consult_{agent.name}"
     log(
@@ -950,19 +1094,21 @@ async def consult_subagent(
         return _tool_error(name, str(exc))
 
     harness = harness_tools()
+    availability = harness.availability()
+    skills, unusable = agent.skills_now(harness.skills, availability)
     mcp_definitions = harness.mcp.definitions_for(set(agent.tools))
     own = harness.own_definitions()
-    tools = offered_tools(agent.tools, case.tools, own, mcp_definitions)
+    tools = granted([*case.tools, *own, *mcp_definitions], agent.held(availability))
     # MCP tools run in the harness too. Any name left out here goes to the case
     # controller, which does not know it.
     harness_names = {item["function"]["name"] for item in [*own, *mcp_definitions]}
-    offered_names = {item["function"]["name"] for item in tools}
+    tool_names = [item["function"]["name"] for item in tools]
+    prompt = agent.system_prompt(
+        subagent_rules(), skills, run_notes(agent, tool_names, unusable, skills)
+    )
     conversation = Conversation(
         [
-            {
-                "role": "system",
-                "content": agent.system_prompt(subagent_instructions(), harness.skills),
-            },
+            {"role": "system", "content": prompt},
             {
                 "role": "user",
                 "content": subagent_request(question, context, resource_ids or []),
@@ -975,11 +1121,56 @@ async def consult_subagent(
         max_steps=agent.max_steps,
         activity=f"Waiting for {agent.name}",
         by=agent.name,
-        harness_tool_names=offered_names & harness_names,
+        harness_tool_names=harness_names & set(tool_names),
         offload=True,
         parent_step=parent_step,
+        scope=agent.reads,
     )
-    return await run_consult(agent.name, conversation, session_id)
+    result = await run_consult(agent.name, conversation, session_id)
+    _check_suppliers(result, agent.name)
+    return result
+
+
+def _check_suppliers(result: dict, asked: str) -> None:
+    """Drop the supplier of a need when it is not an agent the router can ask."""
+    suppliers = set(offered_agents()) - {asked}
+
+    for need in result.get("needs") or []:
+        if need.get("from") not in suppliers:
+            need.pop("from", None)
+
+
+# Sent back when a subagent claims something after reading nothing.
+NOTHING_READ = (
+    "Nothing was read, so nothing can be cited. Read what the claims rest on and "
+    "cite it, or report what is missing under abstentions or needs."
+)
+
+
+def _judge(
+    reply: findings.Reply, text: str, conversation: Conversation
+) -> tuple[Answer, str | None]:
+    """A subagent's reply against the reads of its run, and what is wrong with it.
+
+    A claim rests on a read it cites. Two kinds of reply have nothing to cite: one
+    that only reports a gap, and one about reference material. Anything else that
+    cites nothing is sent back, whether it read the case, searched it, or called
+    nothing at all.
+    """
+    calls = conversation.own_calls()
+    may_cite_nothing = reply.only_gaps or conversation.background_only
+    opened = (
+        []
+        if may_cite_nothing
+        else [{"web_path": call.get("web_path") or ""} for call in calls.values()]
+    )
+    # No other files: a path it did not open is not evidence.
+    verdict = Answer(text, opened, [], calls)
+
+    if verdict.problem is None and not findings.cites(text) and not may_cite_nothing:
+        return verdict, NOTHING_READ
+
+    return verdict, verdict.problem
 
 
 async def run_consult(name: str, conversation: Conversation, session_id: str) -> dict:
@@ -995,25 +1186,33 @@ async def run_consult(name: str, conversation: Conversation, session_id: str) ->
         for attempt in range(1, Question.MAX_REVISIONS + 2):
             reply = findings.parse_reply(_strip_fence(await conversation.reply()))
             text = message_text(reply.body)
+            verdict = None
 
             if not text.strip():
                 problem = "The reply was empty."
-                verdict = None
             else:
-                verdict = Answer(text, [], case.files(), calls_by(session_id, name))
-                problem = verdict.problem or ""
+                verdict, found = _judge(reply, text, conversation)
+                problem = found or ""
 
-            if verdict is not None and verdict.problem is None:
+            if verdict is not None and not problem:
                 log("agent", f"session={label} consult {name} ok")
-                return findings.accept(session_id, name, reply, text, verdict)
+                return findings.accept(
+                    session_id,
+                    name,
+                    reply,
+                    text,
+                    verdict,
+                    background=conversation.background_only,
+                )
 
             log(
                 "agent",
                 f"session={label} consult {name} reply {attempt} refused: {problem}",
             )
+            # The verdict's own correction lists the reads that can be cited.
             correction = (
                 verdict.correction()
-                if verdict is not None
+                if verdict is not None and verdict.problem
                 else f"The server refused that answer. {problem}"
             )
             conversation.messages += [
@@ -1160,19 +1359,37 @@ class Question:
 
         if self._has_subagents():
             lines.append(
-                "Launch an agent when it has tools you do not (segmentation "
-                "models, code execution for its domain), or when the work means "
-                "many reads of one kind. Do the work yourself when it is a quick "
-                "lookup your own tools can finish. Launch several agents in the "
-                "same turn when a question spans areas; they run in parallel. "
-                "Use load_skill for guidance you can follow with your own tools."
+                "Launch an agent when it has a skill that is not in your own list "
+                "(such as segmentation), or when the work takes many reads or "
+                "several steps of one kind (such as measuring on the images). Do "
+                "the work yourself when it is a quick lookup your own tools can "
+                "finish. Launch several agents in the same turn when a question "
+                "spans areas; they run in parallel. Use load_skill for guidance "
+                "you can follow with your own tools."
+            )
+            lines.append(
+                "An agent sees the task, the context and its files, and nothing of "
+                "this chat. Write a task that stands alone, ask only for what that "
+                "agent's files hold, and name the values and dates you want back."
             )
             lines.append(
                 "spawn_subagent returns findings, each with an id such as "
                 "dicom.1. Cite a finding by putting [cite:dicom.1] right after "
-                "the words it supports; do not copy its citation. needs lists "
-                "what it lacks, and abstentions what its files do not say. Each "
-                f"agent can be asked up to {MAX_CONSULTS_PER_SUBAGENT} times."
+                "the words it supports; do not copy its citation. A result marked "
+                "background is reference material, not about the patient. "
+                "abstentions is what its files do not say. needs is what it lacks: "
+                "when a need "
+                "names an agent under from, ask that agent, then ask the first one "
+                "again with what came back as its context. "
+                f"Each agent can be asked up to {MAX_CONSULTS_PER_SUBAGENT} times."
+            )
+            # An agent sees its own files; only the router sees every finding.
+            lines.append(
+                "Comparing sources is your work, because you see every finding. When "
+                "values from different sources differ, or you are asked whether they "
+                "agree, load the skill for conflicts, then give each value with its "
+                "own marker, say which you prefer and why, and list it under "
+                "discrepancies. Say when they agree, too."
             )
 
         return "\n".join(lines)
@@ -1186,7 +1403,7 @@ class Question:
         message = case.expand_citations(message, calls)
         message = case.name_sources(message, calls)
         message = case.stamp_basis(message, calls)
-        message = findings.keep_discrepancies(self.session_id, message)
+        message = findings.finish_discrepancies(message)
         state.pending.discard(self.session_id)
         state.reads.pop(self.session_id, None)
         state.calls.pop(self.session_id, None)
@@ -1374,14 +1591,16 @@ def stop_indexes() -> None:
 MAX_LISTED_DICOM = 10
 
 
-def resources_line() -> str:
-    """The system prompt's list of case files.
+def resources_line(scope: frozenset[str] | None = None) -> str:
+    """The system prompt's list of case files, of every kind or those in ``scope``.
 
     In harness mode a long run of DICOM series is summarised, since the model
     gets their ids from dicom_groups or dicom_tree anyway. An external agent at
     --agent-url gets the full list.
     """
-    files = case.files()
+    files = [
+        item for item in case.files() if scope is None or item.get("modality") in scope
+    ]
     dicom = [item for item in files if item.get("modality") == "dicom"]
 
     if not state.harness or len(dicom) <= MAX_LISTED_DICOM:

@@ -23,7 +23,7 @@ class Contract:
     MAX_QUOTE = 280
 
     RULE = (
-        "After describe or fetch, the reply is one JSON object that matches the answer"
+        "After describe or fetch, the reply is one JSON object that matches the answer "
         "schema. "
         "Each citation's kind follows from the call its cite token came from: "
         "imaging for a DICOM series, note for a clinical note, table for a table. "
@@ -35,6 +35,9 @@ class Contract:
         "A sentence may cite several calls, but never put markers side by side "
         "or group them at the end of the answer. "
         "A marker may not be the whole sentence. "
+        "In a sentence that cites only table reads or computed runs, every number and "
+        "date has to be one those calls returned, with its unit written as they give "
+        "it (10^3/uL, not a superscript). "
         "Do not send id, file, or web_path on a cited call; the server fills those in."
     )
 
@@ -42,21 +45,6 @@ class Contract:
 
     _MARKER = re.compile(r"\[cite:([^\]]+)\]")
     _ADJACENT = re.compile(r"\[cite:[^\]]+\]\s*[,;]?\s*\[cite:[^\]]+\]")
-
-    # -----------------------------------------------------------------------
-    # Prompt
-    # -----------------------------------------------------------------------
-
-    @classmethod
-    def specialist_rule(cls) -> str:
-        """Citation rule for a specialist that may cite a file it did not fetch."""
-        return (
-            "The reply may be plain text. "
-            f"{cls.RULE} "
-            "If you did not call describe or fetch, each citation has kind file, an "
-            "id, file, and web_path, and web_path must be a case file. "
-            "The marker is then [cite:] plus that id."
-        )
 
     # -----------------------------------------------------------------------
     # Checks
@@ -674,6 +662,9 @@ class Contract:
 
         if call.get("dicom"):
             citation["dicom"] = call["dicom"]
+        else:
+            # Only the server sets it: a model's own would pass as header values.
+            citation.pop("dicom", None)
 
         Contract._fill_table(citation, call)
         Contract._fill_notes(citation, call)

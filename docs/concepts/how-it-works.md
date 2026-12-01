@@ -30,9 +30,9 @@ sequenceDiagram
     Server->>You: Answer
 ```
 
-1. **The model gets the question and a map of the case**: the list of files, the citation rule, the tools it may call, and short descriptions of the domain skills.
+1. **The model gets the question and a map of the case**: the list of files, the citation rule, the tools it may call, and short descriptions of the skills it can follow.
 2. **It reads what it needs.** Each `describe` or `fetch` goes through the controller, which returns a bounded slice (a page of rows, a note's text, a DICOM volume saved to disk) and never the whole case. The server records each read under a cite token.
-3. **It may delegate.** The router is told what each agent can use right now (connected MCP servers, and the sandbox when it can run) and one rule: launch an agent when that agent has tools the router does not, or when the work is many reads of one kind; do a quick lookup itself; launch several agents in one turn when a question spans areas. `load_skill` is for guidance its own tools can follow. If it loads a skill and lacks a tool from `requires` or `uses` that an agent can use right now, the reply names that agent; if none can, the reply says why. An agent is the same loop in a fresh context, with that agent's skills already in the prompt and only the tools the agent grants. Its answer is checked the same way and comes back as findings the main model cites, with ids such as `dicom.1`.
+3. **It may delegate.** The router is told, for each agent this case has files for, its role, what it is not for, and the skills it can and cannot use right now. One rule says when: launch an agent when it has a skill that is not in the router's own list, or when the work takes many reads or several steps of one kind; do a quick lookup itself; launch several agents in one turn when a question spans areas. `load_skill` is for guidance its own tools can follow. An agent is the same loop in a fresh context. It has its role, the skills whose tools are offered, and only the tools it is granted, and it opens only the kinds of file it reads. Its answer is checked the same way and comes back as findings the main model cites, with ids such as `dicom.1`, beside what its files do not say and what it needs from another agent. See [Define an agent](../guides/agents.md).
 4. **It answers in a fixed format**: the response text with `[cite:c1]` markers, and one citation object per marker.
 5. **The verifier checks it** against the recorded reads. A failure goes back to the model with the reason; after six failures the page says so instead of showing an unchecked answer. [Cited answers](citations.md) explains the checks.
 
@@ -43,8 +43,8 @@ At startup the server also asks the model to fill in the patient card, and, when
 | Capability | What it gives the model | Needs |
 |---|---|---|
 | Case reads | `discover`, `describe`, `fetch`, note search, DICOM trees and groups | Always on |
-| Skills | Domain know-how for DICOM, notes and tables, loaded on demand. A skill grants no tools. | `skills/<name>/SKILL.md` |
-| Agents | A fresh context with one or more skills preloaded and only the tools that agent grants | `agents/<name>.md` |
+| Skills | The procedure for one capability, such as measuring on images or computing a score. A skill grants no tools. | `skills/<name>/SKILL.md`, and the tools it requires |
+| Agents | A fresh context with a role, the skills it carries, only the tools it is granted, and only the kinds of file it reads | `agents/<name>.md`, and files of those kinds |
 | Notes ledger | Facts extracted from every note, each tied to an exact quote, plus a timeline and the places notes disagree | A case with notes |
 | Sandbox | `exec` to run Python on fetched volumes and tables; `view_image` to look at a figure | Docker ([guide](../guides/sandbox.md)) |
 | References | Search and read allowlisted radiology reference sites | Network to those sites |

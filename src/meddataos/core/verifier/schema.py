@@ -173,7 +173,7 @@ class ImagingCitation(BaseModel):
     fields: list[str] | None = Field(
         default=None,
         description="Metadata keys that support the claim. Do not copy their values.",
-        examples=[["roi_names"], ["SliceThickness", "PixelSpacing"]],
+        examples=[["roi_names"], ["StudyDate", "SeriesDescription"]],
     )
 
 
@@ -260,9 +260,10 @@ class Cell(BaseModel):
 class TableCitation(BaseModel):
     """A table read with describe or fetch.
 
-    Name the cells the claim rests on. A number that is not in a cell, such as a
-    change, a lowest value, or a score, comes from a series or score fetch and is
-    cited as kind derived.
+    Name the cells the claim rests on. A lowest, highest, first or last value is a
+    cell: name the row the series fetch gave. A number that is not in a cell, such
+    as a change, a number of days or a score, comes from a series or score fetch
+    and is cited as kind derived.
 
     """
 
@@ -355,19 +356,20 @@ class DerivedInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     cite: str = Field(
-        description="Cite token of a describe or fetch from this question.",
+        description="Cite token of a describe, fetch or exec call from this question.",
         examples=["c5"],
     )
     label: str = Field(
         description="What was taken from that call: an ROI, series, column, or file.",
-        examples=["GTVp label map"],
+        examples=["GTVp mask"],
     )
     detail: str | None = Field(
         default=None,
         description=(
-            "Optional setting or measurement, such as spacing or a column name."
+            "Optional setting or measurement, such as an ROI, a column name or a "
+            "script."
         ),
-        examples=["roi=GTVp, spacing 2×2×2 mm"],
+        examples=["roi=GTVp, not resampled"],
     )
 
 
@@ -390,19 +392,25 @@ class DerivedCitation(BaseModel):
             "examples": [
                 {
                     "kind": "derived",
-                    "cite": "c5",
+                    "cite": "c6",
                     "method": (
-                        "Voxel count on the GTVp label map from the RTSTRUCT volume "
-                        "fetch, multiplied by voxel volume and converted to cm³."
+                        "Voxel count of the GTVp mask from the RTSTRUCT volume fetch "
+                        "on the CT's own grid, multiplied by voxel volume in a script "
+                        "and converted to cm³."
                     ),
-                    "summary": "GTVp volume is 2.592 cm³ on the resampled label map.",
+                    "summary": "GTVp volume is 2.592 cm³ on the CT's own grid.",
                     "result": {"value": 2.592, "unit": "cm³"},
                     "inputs": [
                         {
                             "cite": "c5",
-                            "label": "GTVp label map",
-                            "detail": "roi=GTVp, spacing 2×2×2 mm",
-                        }
+                            "label": "GTVp mask",
+                            "detail": "roi=GTVp, not resampled",
+                        },
+                        {
+                            "cite": "c6",
+                            "label": "volume script",
+                            "detail": "scripts/gtvp_volume.py",
+                        },
                     ],
                 },
             ]
@@ -410,7 +418,7 @@ class DerivedCitation(BaseModel):
     )
 
     kind: Literal["derived"]
-    cite: str = Field(description=CITE_DESCRIPTION, examples=["c5"])
+    cite: str = Field(description=CITE_DESCRIPTION, examples=["c6"])
     method: str = Field(
         description=(
             "Plain-language description of how the value was obtained: the input call, "
@@ -420,9 +428,9 @@ class DerivedCitation(BaseModel):
         ),
         examples=[
             (
-                "Voxel count on the GTVp label map from the RTSTRUCT volume fetch "
-                "(roi=GTVp, spacing 2×2×2 mm), multiplied by voxel volume and "
-                "converted to cm³."
+                "Voxel count of the GTVp mask from the RTSTRUCT volume fetch "
+                "(roi=GTVp, not resampled), multiplied by voxel volume in a script "
+                "and converted to cm³."
             ),
         ],
     )
@@ -455,6 +463,61 @@ Citation = Annotated[
     ImagingCitation | NoteCitation | TableCitation | FileCitation | DerivedCitation,
     Field(discriminator="kind"),
 ]
+
+# ---------------------------------------------------------------------------
+# Sources that disagree
+# ---------------------------------------------------------------------------
+
+
+class DiscrepancyValue(BaseModel):
+    """What one source gives for the thing in dispute."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    value: str | float | int = Field(
+        description=(
+            "As the source gives it. Its numbers and dates must be in what the "
+            "citation holds."
+        ),
+        examples=["3.2"],
+    )
+    unit: str | None = Field(default=None, examples=["cm"])
+    date: str | None = Field(
+        default=None,
+        description="When the source gives one, as YYYY-MM-DD.",
+        examples=["2011-03-14"],
+    )
+    cite: str = Field(
+        description="The citation it rests on: a cite token, or a finding's id.",
+        examples=["notes.1", "c4"],
+    )
+
+
+class Discrepancy(BaseModel):
+    """Citations that give different values for one thing."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    attribute: str = Field(
+        min_length=1,
+        description="What is in dispute, by the notes ledger's attribute name.",
+        examples=["tumor.size_cm"],
+    )
+    severity: Literal["high", "medium", "low"] | None = None
+    rationale: str | None = Field(
+        default=None,
+        description="Why they may differ, and why one is preferred.",
+        examples=["The pathology report outranks the preliminary read."],
+    )
+    preferred: str | None = Field(
+        default=None,
+        description="The cite of the preferred value, when there is one.",
+        examples=["notes.1"],
+    )
+    values: list[DiscrepancyValue] = Field(
+        min_length=2, description="One per source, from at least two citations."
+    )
+
 
 # ---------------------------------------------------------------------------
 # Whole answer
@@ -503,7 +566,7 @@ class CitedAnswer(BaseModel):
                     ],
                 },
                 {
-                    "response": "GTVp volume is 2.592 cm³ [cite:c5].",
+                    "response": "GTVp volume is 2.592 cm³ [cite:c6].",
                     "citations": [_example(DerivedCitation)],
                 },
                 {
@@ -530,9 +593,147 @@ class CitedAnswer(BaseModel):
             "list is empty when every marker names a finding."
         ),
     )
+    discrepancies: list[Discrepancy] | None = Field(
+        default=None,
+        description=(
+            "Where citations of this answer give different values for one thing, "
+            "beside saying so in response. Leave out what a note citation's "
+            "conflicts already show. Null when the sources agree."
+        ),
+    )
 
 
 EXAMPLE: dict = _example(CitedAnswer)
+
+# ---------------------------------------------------------------------------
+# A subagent's reply
+# ---------------------------------------------------------------------------
+
+# No FileCitation: a subagent reads with tools, and a path it did not open is not
+# evidence.
+ReadCitation = Annotated[
+    ImagingCitation | NoteCitation | TableCitation | DerivedCitation,
+    Field(discriminator="kind"),
+]
+
+
+class Need(BaseModel):
+    """Something a subagent lacks to answer its task."""
+
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    what: str = Field(
+        description="What is missing, so that another agent can be asked for it.",
+        examples=["ascites and encephalopathy on 2020-10-19"],
+    )
+    why: str | None = Field(
+        default=None,
+        description="What it is needed for.",
+        examples=["Child-Pugh inputs the tables do not hold"],
+    )
+    # "from" is a Python keyword.
+    supplier: str | None = Field(
+        default=None,
+        alias="from",
+        description="The agent whose files hold it, when one does.",
+        examples=["notes"],
+    )
+
+
+class KeyedFact(BaseModel):
+    """The value behind a citation, under the name every agent has for it."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    key: str = Field(
+        description=(
+            "The notes ledger's attribute name, so that values from different "
+            "sources can be compared."
+        ),
+        examples=[
+            "lab.afp",
+            "vital.weight",
+            "tumor.size_cm",
+            "tumor.location",
+            "rt.dose_gy",
+            "performance.ecog",
+            "social_history.smoking",
+        ],
+    )
+    value: str | float | int
+    unit: str | None = None
+    date: str | None = Field(default=None, description="YYYY-MM-DD, when known.")
+    cite: str = Field(description="The marker the value belongs to.")
+
+
+class SubagentReply(BaseModel):
+    """The whole reply of a subagent that has read the case.
+
+    One JSON object, nothing before or after it. The router is shown the findings,
+    which are the citations that hold, with abstentions, needs and facts. Prose that
+    cites nothing is not passed on.
+    """
+
+    model_config = ConfigDict(
+        extra="ignore",
+        json_schema_extra={
+            "examples": [
+                {
+                    "response": (
+                        "Treatment finished on February 13 [cite:c3]. "
+                        "The dose was 51 Gy in 20 fractions [cite:c3]."
+                    ),
+                    "citations": [_example(NoteCitation)],
+                    "abstentions": ["The reason for the two-day gap."],
+                    "needs": [],
+                    "facts": [
+                        {"key": "rt.dose_gy", "value": 51, "unit": "Gy", "cite": "c3"}
+                    ],
+                },
+                {
+                    "response": "GTVp volume is 2.592 cm³ [cite:c6].",
+                    "citations": [_example(DerivedCitation)],
+                    "abstentions": [],
+                    "needs": [],
+                    "facts": [],
+                },
+                {
+                    "response": "",
+                    "citations": [],
+                    "abstentions": [],
+                    "needs": [
+                        {
+                            "what": "ascites and encephalopathy on 2020-10-19",
+                            "why": "Child-Pugh inputs the tables do not hold",
+                            "from": "notes",
+                        }
+                    ],
+                    "facts": [],
+                },
+            ]
+        },
+    )
+
+    response: str = Field(
+        description=(
+            "The answer to the task. Put [cite:token] right after the words that "
+            "call supports. Empty when there is nothing to cite."
+        ),
+    )
+    citations: list[ReadCitation] = Field(
+        description="One citation per describe, fetch or computed run you cite.",
+    )
+    abstentions: list[str] = Field(
+        default_factory=list,
+        description="What the task asked for that your files do not say.",
+    )
+    needs: list[Need] = Field(
+        default_factory=list, description="What you lack to answer the task."
+    )
+    facts: list[KeyedFact] = Field(
+        default_factory=list, description="The keyed values behind your citations."
+    )
+
 
 # ---------------------------------------------------------------------------
 # What the agent is shown and sent
@@ -543,6 +744,12 @@ EXAMPLE: dict = _example(CitedAnswer)
 def prompt_schema() -> str:
     """The schema with descriptions and examples, for the system message."""
     return json.dumps(_clean(CitedAnswer.model_json_schema(), {"title"}))
+
+
+@cache
+def subagent_schema() -> str:
+    """The schema of a subagent's reply, for its system message."""
+    return json.dumps(_clean(SubagentReply.model_json_schema(), {"title"}))
 
 
 @cache
