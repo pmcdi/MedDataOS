@@ -39,7 +39,7 @@ HARNESS_SANDBOX_RUNTIME=runc
 Each `exec` call is one fresh container:
 
 - no network;
-- the case folder read-only at `/case`;
+- the case folder read-only at `/case`. A subagent held to some kinds of file (its `reads`) gets only those files and folders there, each at its own place under `/case`, so `exec` cannot read what `describe` and `fetch` would refuse it;
 - the session workspace read-write at `/workspace`, holding the volumes, previews and PDFs the model fetched (`volumes/`, `previews/`, `documents/`), its scripts (`scripts/`) and outputs (`out/`);
 - no capabilities, a read-only root, and limits on memory (`HARNESS_SANDBOX_MEMORY`, default `4g`), CPUs (`HARNESS_SANDBOX_CPUS`, default `2`) and processes;
 - a time limit (`HARNESS_SANDBOX_TIMEOUT`, default 300 s), after which the container is killed.

@@ -171,3 +171,80 @@ def test_the_end_of_a_build_is_reported():
     failing.start(CASE, "P1").join()
 
     assert reported == ["ready (2 facts)", "failed: model unreachable"]
+
+
+# ---------------------------------------------------------------------------
+# A documented death, so no answer can imply the patient is alive.
+# ---------------------------------------------------------------------------
+
+
+def _death_fact(fact_id: str, attribute: str, value: str, quote: str, **changes) -> Fact:
+    item = fact(fact_id, attribute, value, "2007-06-20", quote, 0)
+    for name, change in changes.items():
+        setattr(item, name, change)
+    return item
+
+
+def _service(*facts: Fact) -> LedgerService:
+    service = LedgerService()
+    service._ledger = Ledger(patient_id="P1", model="m", built_at="", facts=list(facts))
+    service.status = "ready"
+    return service
+
+
+def test_a_documented_death_is_found():
+    died = _death_fact("D1", "outcome.vital_status", "deceased", "The patient died")
+
+    assert [item.fact_id for item in _service(died).deaths()] == ["D1"]
+
+
+def test_a_date_of_death_counts_whatever_its_value():
+    dated = _death_fact("D1", "outcome.date_of_death", "2007-06-20", "died 2007-06-20")
+
+    assert [item.fact_id for item in _service(dated).deaths()] == ["D1"]
+
+
+def test_being_alive_is_not_a_death_though_its_quote_says_death():
+    alive = _death_fact(
+        "A1", "outcome.vital_status", "alive", "alive, no evidence of death"
+    )
+
+    assert _service(alive).deaths() == []
+
+
+def test_a_negated_or_possible_death_is_not_documented():
+    negated = _death_fact(
+        "N1", "outcome.death", "died", "did not die", assertion="negated"
+    )
+    possible = _death_fact(
+        "P1", "outcome.death", "died", "may have died", assertion="possible"
+    )
+
+    assert _service(negated, possible).deaths() == []
+
+
+def test_a_death_on_a_scanned_page_cannot_be_read_back():
+    # fetch cannot read an OCR page, so the server could not cite it.
+    scanned = _death_fact(
+        "S1", "outcome.vital_status", "deceased", "died", note_id="note:1#ocr2"
+    )
+
+    assert _service(scanned).deaths() == []
+
+
+def test_the_most_reliable_source_comes_first():
+    phone = _death_fact(
+        "D1", "outcome.vital_status", "died", "died", source_type="nursing_phone"
+    )
+    doctor = _death_fact(
+        "D2", "outcome.vital_status", "died", "died", source_type="physician"
+    )
+
+    assert [item.fact_id for item in _service(phone, doctor).deaths()] == ["D2", "D1"]
+
+
+def test_a_ledger_that_is_not_built_documents_nothing():
+    service = LedgerService()
+    service.status = "building"
+
+    assert service.deaths() == []

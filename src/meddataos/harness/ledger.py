@@ -12,6 +12,7 @@ that read, which the server checks.
 
 from __future__ import annotations
 
+import re
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -22,6 +23,11 @@ LedgerBuilder = Callable[[str, Any], Any]
 
 MAX_FACTS = 60
 MAX_EVENTS = 120
+
+# Attributes that are a death whatever their value, and words that make a vital
+# status one. A vital status of "alive" is not, even when its quote says "death".
+DEATH_ATTRIBUTES = frozenset({"outcome.death", "outcome.date_of_death"})
+DECEASED = re.compile(r"\b(deceased|dead|died|expired|death|passed away)\b", re.I)
 
 
 def _default_builder(patient_id: str, case: Any) -> Any:
@@ -149,6 +155,43 @@ class LedgerService:
         """Where sources disagree: values, dates, or negations."""
         ledger = self._ready()
         return {"conflicts": ledger.conflicts}
+
+    # -----------------------------------------------------------------------
+    # For the server
+    # -----------------------------------------------------------------------
+
+    def deaths(self) -> list[Any]:
+        """Facts that document the patient's death, most reliable source first.
+
+        A vital status counts when its value says the patient died; a date of
+        death counts whatever its value. Only what is asserted as present counts,
+        and only from a note that fetch can read back, so the server can cite it.
+        Empty while the ledger is not built.
+        """
+        with self._lock:
+            ledger = self._ledger
+
+        if ledger is None:
+            return []
+
+        from meddataos.harness.notes.schema import SOURCE_RELIABILITY
+
+        found = [
+            fact
+            for fact in ledger.facts
+            if fact.assertion == "present"
+            and "#ocr" not in fact.note_id
+            and (
+                fact.attribute in DEATH_ATTRIBUTES
+                or (
+                    fact.attribute == "outcome.vital_status"
+                    and DECEASED.search(str(fact.value))
+                )
+            )
+        ]
+        return sorted(
+            found, key=lambda fact: SOURCE_RELIABILITY.get(fact.source_type, 7)
+        )
 
 
 class LedgerNotReady(Exception):

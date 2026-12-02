@@ -47,10 +47,12 @@ class Session:
         steps: list[dict] | None = None,
         duration_ms: int | None = None,
         usage: dict | None = None,
+        uncited: bool = False,
     ) -> None:
         """Append one turn, stamped so the page can order it.
 
         ``usage`` is the tokens the answer took, by who asked (router, subagent).
+        ``uncited`` marks an answer that rests on nothing read from the case.
         """
         # Values of several types: text, steps, a duration, token counts.
         entry: dict[str, object] = {
@@ -67,6 +69,9 @@ class Session:
 
         if usage:
             entry["usage"] = usage
+
+        if uncited:
+            entry["uncited"] = True
 
         self.history.append(entry)
 
@@ -109,8 +114,12 @@ class Hub:
         message: str,
         steps: list[dict] | None = None,
         duration_ms: int | None = None,
+        uncited: bool = False,
     ) -> None:
-        """Push an agent reply to every open page."""
+        """Push an agent reply to every open page.
+
+        ``uncited`` marks an answer that rests on nothing read from the case.
+        """
         # Values of several types: text, steps, a duration.
         message_out: dict[str, object] = {
             "type": "assistant",
@@ -126,6 +135,9 @@ class Hub:
 
         if duration_ms is not None:
             message_out["duration_ms"] = duration_ms
+
+        if uncited:
+            message_out["uncited"] = True
 
         await self.broadcast(message_out)
 

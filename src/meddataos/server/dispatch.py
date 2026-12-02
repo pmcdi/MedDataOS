@@ -29,7 +29,7 @@ from meddataos.core.model import (
     settings_from_env,
 )
 from meddataos.core.registry import Evidence, citing_rule, evidence_of
-from meddataos.core.verifier import Answer, Contract, schema
+from meddataos.core.verifier import Answer, Contract, schema, support
 from meddataos.core.workspace import offload_payloads, workspace_for
 from meddataos.harness.agents import (
     AGENTS_DIR,
@@ -45,7 +45,7 @@ from meddataos.harness.mcp import summary as mcp_summary
 from meddataos.harness.outbound import OutboundScreen
 from meddataos.harness.skills import Skill
 from meddataos.harness.tools import HarnessTools
-from meddataos.server import findings, store
+from meddataos.server import findings, store, vital
 from meddataos.server.case import Profile, case
 from meddataos.server.state import log, short_session, state
 
@@ -235,6 +235,80 @@ def router_client() -> ModelClient:
         return client_from_settings(settings_from_env())
 
     return _agent_client(state.agent_url or "")
+
+
+def support_client() -> ModelClient | None:
+    """The model that judges whether quotes support their sentences, or None.
+
+    It is the harness model. An external agent at --agent-url is not asked to
+    judge, and HARNESS_SUPPORT_CHECK=off turns the check off.
+    """
+    setting = os.getenv("HARNESS_SUPPORT_CHECK", "on").strip().lower()
+
+    if not state.harness or setting in {"off", "0", "false", "no"}:
+        return None
+
+    return client_from_settings(settings_from_env())
+
+
+async def judge_support(
+    text: str, calls: dict[str, dict], session_id: str
+) -> support.Support:
+    """Whether each quote of a reply supports the sentence that cites it.
+
+    Runs off the event loop: the judge is a model call.
+    """
+    parsed = findings.cited(text)
+    client = support_client() if parsed is not None else None
+
+    if parsed is None or client is None:
+        return support.Support()
+
+    result = await asyncio.to_thread(
+        support.check, parsed["response"], parsed["citations"], calls, client
+    )
+
+    if result.sentences and not result.ran:
+        log(
+            "agent",
+            f"session={short_session(session_id)} quote support was not judged; "
+            "only the deterministic checks apply",
+        )
+
+    return result
+
+
+def documented_deaths() -> list:
+    """The ledger's facts of the patient's death; empty while it is not built."""
+    if not state.harness:
+        return []
+
+    return harness_tools().ledger.deaths()
+
+
+async def finished(text: str, session_id: str) -> str:
+    """An answer that passed, with a documented death added when it was asked for.
+
+    See ``vital.with_death``: only a question about the patient's state gets it.
+    """
+    history = state.sessions[session_id].history
+    question = next(
+        (turn["content"] for turn in reversed(history) if turn["role"] == "user"), ""
+    )
+    return await asyncio.to_thread(
+        vital.with_death, text, session_id, documented_deaths(), question
+    )
+
+
+def with_support(text: str, result: support.Support) -> str:
+    """The reply with each judged citation's verdict kept on it."""
+    parsed = findings.cited(text)
+
+    if parsed is None or not result.verdicts:
+        return text
+
+    support.stamp(parsed["citations"], result)
+    return json.dumps(parsed, ensure_ascii=False)
 
 
 # How often one question may consult. A repeat of the same call is answered from
@@ -556,12 +630,15 @@ class Conversation(ToolLoop):
                 "name": name,
             },
         )
+        # describe and fetch keep an agent to its kinds of file; so does the
+        # sandbox, which would otherwise mount the whole case for exec.
         result = await asyncio.to_thread(
             harness_tools().run,
             name,
             arguments,
             workspace_for(self.session_id or "card"),
             state.root,
+            None if self.scope is None else case.paths_of(self.scope),
         )
         log(
             "agent",
@@ -1148,14 +1225,18 @@ NOTHING_READ = (
 
 
 def _judge(
-    reply: findings.Reply, text: str, conversation: Conversation
+    reply: findings.Reply,
+    text: str,
+    conversation: Conversation,
+    unsupported: dict[str, str] | None = None,
 ) -> tuple[Answer, str | None]:
     """A subagent's reply against the reads of its run, and what is wrong with it.
 
     A claim rests on a read it cites. Two kinds of reply have nothing to cite: one
     that only reports a gap, and one about reference material. Anything else that
     cites nothing is sent back, whether it read the case, searched it, or called
-    nothing at all.
+    nothing at all. ``unsupported`` is why quotes do not support their sentences,
+    by marker: such a citation is unusable, and is dropped from the findings.
     """
     calls = conversation.own_calls()
     may_cite_nothing = reply.only_gaps or conversation.background_only
@@ -1165,7 +1246,7 @@ def _judge(
         else [{"web_path": call.get("web_path") or ""} for call in calls.values()]
     )
     # No other files: a path it did not open is not evidence.
-    verdict = Answer(text, opened, [], calls)
+    verdict = Answer(text, opened, [], calls, unsupported=unsupported)
 
     if verdict.problem is None and not findings.cites(text) and not may_cite_nothing:
         return verdict, NOTHING_READ
@@ -1188,10 +1269,15 @@ async def run_consult(name: str, conversation: Conversation, session_id: str) ->
             text = message_text(reply.body)
             verdict = None
 
+            supported = support.Support()
+
             if not text.strip():
                 problem = "The reply was empty."
             else:
-                verdict, found = _judge(reply, text, conversation)
+                supported = await judge_support(
+                    text, conversation.own_calls(), session_id
+                )
+                verdict, found = _judge(reply, text, conversation, supported.problems)
                 problem = found or ""
 
             if verdict is not None and not problem:
@@ -1203,6 +1289,7 @@ async def run_consult(name: str, conversation: Conversation, session_id: str) ->
                     text,
                     verdict,
                     background=conversation.background_only,
+                    supported=supported,
                 )
 
             log(
@@ -1286,17 +1373,22 @@ class Question:
                 # reply cites, before the reply is judged.
                 text = message_text(findings.splice(self.session_id, sent))
                 opened = state.reads.get(self.session_id, [])
+                calls = calls_by(self.session_id, "router")
+                supported = await judge_support(text, calls, self.session_id)
                 verdict = Answer(
                     text,
                     opened,
                     case.files(),
-                    calls_by(self.session_id, "router"),
+                    calls,
                     findings.known(self.session_id),
+                    every_citation=True,
+                    unsupported=supported.problems,
                 )
                 problem = verdict.problem or ""
 
                 if verdict.problem is None:
-                    await self._deliver(text)
+                    text = with_support(text, supported)
+                    await self._deliver(await finished(text, self.session_id))
                     return
 
                 run = state.runs.get(self.session_id)
@@ -1317,17 +1409,34 @@ class Question:
                 ]
                 conversation.activity = "Revising the answer"
 
-            await self._deliver(
+            await self._give_up(
                 "The agent could not produce an answer with valid citations. "
                 f"Last problem: {problem}"
             )
 
         except Exception as exc:
             log("server", f"session={self.label} agent failed: {exc}")
-            await self._deliver(f"The agent failed: {exc}")
+            await self._give_up(f"The agent failed: {exc}")
         finally:
             state.consults.pop(self.session_id, None)
             state.findings.pop(self.session_id, None)
+
+    async def _give_up(self, message: str) -> None:
+        """End a question that has no answer to show.
+
+        The checked findings of its agents are still worth showing, so they are
+        delivered instead when there are any. Otherwise ``message`` says why there
+        is no answer.
+        """
+        fallback = findings.stitched(self.session_id)
+
+        if fallback is None:
+            await self._deliver(message, failed=True)
+            return
+
+        log("server", f"session={self.label} showing the checked findings: {message}")
+        fallback = await finished(fallback, self.session_id)
+        await self._deliver(fallback, outcome="fallback")
 
     def _conversation(self) -> Conversation:
         """The router conversation: instructions, the chat so far, and the tools."""
@@ -1402,10 +1511,20 @@ class Question:
 
         return "\n".join(lines)
 
-    async def _deliver(self, message: str) -> None:
-        """Record the answer once, stop waiting, and push it to every open page."""
+    async def _deliver(
+        self, message: str, failed: bool = False, outcome: str | None = None
+    ) -> None:
+        """Record the answer once, stop waiting, and push it to every open page.
+
+        ``failed`` is a message saying no answer could be given. Any other answer
+        that is not the citation JSON read nothing from the case, and is marked
+        uncited so the page does not show it like a grounded one. ``outcome`` is
+        what the audit records, when the message alone does not say it.
+        """
         if self.session_id not in state.pending:
             return
+
+        uncited = not failed and not findings.cites(message)
 
         calls = state.calls.get(self.session_id, {})
         message = case.expand_citations(message, calls)
@@ -1428,7 +1547,9 @@ class Question:
         session.status = ""
         session.started = None
         usage = (state.runs.get(self.session_id) or {}).get("usage")
-        session.add("assistant", message, steps, duration_ms, usage=usage)
+        session.add(
+            "assistant", message, steps, duration_ms, usage=usage, uncited=uncited
+        )
         session.processing = False
 
         run = state.runs.pop(self.session_id, None)
@@ -1442,7 +1563,7 @@ class Question:
                     "patient_id": session.patient_id,
                     "finished_at": datetime.now(UTC).isoformat(),
                     "duration_ms": duration_ms,
-                    "outcome": _audit_outcome(message),
+                    "outcome": outcome or _audit_outcome(message),
                     "steps": steps,
                     "calls": store.calls_for_audit(calls),
                     "answer": message,
@@ -1452,7 +1573,9 @@ class Question:
 
         state.save()
 
-        await state.hub.assistant(self.session_id, message, steps, duration_ms)
+        await state.hub.assistant(
+            self.session_id, message, steps, duration_ms, uncited=uncited
+        )
         log(
             "server",
             f"session={self.label} answer sent to "

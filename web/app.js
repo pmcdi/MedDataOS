@@ -48,13 +48,9 @@ const insightsPanel = document.getElementById('insights-panel');
 const insightsContent = document.getElementById('insights-content');
 const insightsToggle = document.getElementById('insights-toggle');
 const modalPin = document.getElementById('modal-pin');
-const modalTabToggle = document.getElementById('modal-tab-toggle');
 const modalAnnotationText = document.getElementById('modal-annotation-text');
 const modalAnnotationTags = document.getElementById('modal-annotation-tags');
-const modalAgentTab = document.getElementById('modal-agent-tab');
-const modalAgentPanel = document.getElementById('modal-agent-panel');
-const modalProvenance = document.getElementById('modal-provenance');
-const modalProvenancePanel = document.getElementById('modal-provenance-panel');
+const modalFooter = document.getElementById('modal-footer');
 
 // ─── Sidebar: Load Patients ─────────────────────────────────
 function dicomRecord(citation) {
@@ -568,10 +564,6 @@ function renderInsightsPanel() {
                     <span class="progress-label">${checked}/${total}</span>
                 </div>`;
             }
-            const conflict = getCitationConflict(p.citation);
-            const conflictHTML = conflict
-                ? `<div class="pinned-card-conflict">\u26A0 Contradicted by ${escapeHtml(conflict.firstAgent)}</div>`
-                : '';
             card.innerHTML = `
                 <div class="pinned-card-agent">${escapeHtml(agentLabel)}</div>
                 ${previewHTML}
@@ -579,7 +571,6 @@ function renderInsightsPanel() {
                 ${annotationText ? `<div class="pinned-card-annotation">${escapeHtml(annotationText.slice(0, 60))}${annotationText.length > 60 ? '…' : ''}</div>` : ''}
                 ${annotationTags.length > 0 ? `<div class="pinned-card-tags">${annotationTags.map(t => `<span class="pinned-card-tag">${escapeHtml(t)}</span>`).join('')}</div>` : ''}
                 ${progressHTML}
-                ${conflictHTML}
                 ${p.source ? `<span class="pinned-card-source" data-session-id="${escapeHtml(p.source)}" title="Go to source">View in chat &#x2192;</span>` : ''}
                 <button class="btn-unpin" title="Unpin">&times;</button>
             `;
@@ -728,7 +719,7 @@ async function switchConversation(patientId, sid) {
         const data = await res.json();
         if (data.status === 'success' && data.history) {
             data.history.forEach(msg => {
-                addChatMessage(msg.role, msg.content, msg.timestamp, msg.steps, msg.duration_ms);
+                addChatMessage(msg.role, msg.content, msg.timestamp, msg.steps, msg.duration_ms, msg.uncited);
             });
             waiting = !!data.processing;
             live = data;
@@ -900,7 +891,7 @@ function handleWebSocketMessage(data) {
 
         const steps = Array.isArray(data.steps) ? data.steps : [];
         setProcessing(false);
-        addChatMessage('assistant', data.message, data.timestamp || new Date().toISOString(), steps, data.duration_ms);
+        addChatMessage('assistant', data.message, data.timestamp || new Date().toISOString(), steps, data.duration_ms, data.uncited);
         updateCitationBadgeStates();
         markTimeline(lastAnswerCitations);
         // Refresh sidebar to update conversation preview
@@ -910,37 +901,6 @@ function handleWebSocketMessage(data) {
 
     // Skip user messages - already shown as chat bubble when sent
     if (data.type === 'user') {
-        return;
-    }
-
-    // Handle knowledge bus update — patch citation badges with cross-reference data
-    if (data.type === 'knowledge_bus_update') {
-        const kbByAgent = data.metadata?.knowledge_bus || {};
-        chatContainer.querySelectorAll('.citation').forEach(badge => {
-            try {
-                const citation = JSON.parse(decodeURIComponent(badge.dataset.citation));
-                if (citation.agent in kbByAgent) {
-                    citation.knowledge_bus = kbByAgent[citation.agent];
-                    citation._kb_loaded = true;
-                    badge.dataset.citation = encodeURIComponent(JSON.stringify(citation));
-                }
-            } catch (e) { /* skip malformed */ }
-        });
-        updateCitationBadgeStates();
-        // Re-render provenance panel if modal is open and flipped to provenance
-        if (modalCitation && citationModal.classList.contains('open') && citationModal.classList.contains('flipped')) {
-            // Refresh modalCitation with updated knowledge bus
-            if (modalCitation.agent in kbByAgent) {
-                modalCitation.knowledge_bus = kbByAgent[modalCitation.agent];
-                modalCitation._kb_loaded = true;
-                modalProvenancePanel.innerHTML = buildProvenanceHTML(modalCitation);
-                // Update conflict indicator on provenance tab
-                const provTab = modalTabToggle.querySelector('.modal-tab[data-tab="provenance"]');
-                if (provTab) {
-                    provTab.classList.toggle('tab-has-conflict', citationHasDiscrepancy(modalCitation));
-                }
-            }
-        }
         return;
     }
 
@@ -1098,12 +1058,6 @@ const agentBadgeLabels = {
     'clinical_notes': 'Notes',
     'imaging':        'Imaging',
     'structured':     'Table',
-    'chest_xray':     'X-Ray',
-    'ecg':            'ECG',
-    'heart_sounds':   'Heart Sounds',
-    'echo':           'Echo',
-    'lab_results':    'Labs',
-    'medication':     'Meds',
 };
 
 // Agent ID → full display name for citation card header
@@ -1111,12 +1065,6 @@ const agentCardLabels = {
     'clinical_notes': 'Findings from Clinical Notes',
     'imaging':        'Findings from Imaging',
     'structured':     'Findings from Tables',
-    'chest_xray':     'Findings from Chest X-Ray',
-    'ecg':            'Findings from ECG',
-    'heart_sounds':   'Findings from Heart Sounds',
-    'echo':           'Findings from Echocardiogram',
-    'lab_results':    'Findings from Lab Results',
-    'medication':     'Findings from Medications',
 };
 
 // Agent-specific checklist section headers
@@ -1124,196 +1072,7 @@ const agentFindingsLabel = {
     'clinical_notes': 'Clinical Summary',
     'imaging':        'Imaging Findings',
     'structured':     'Table Findings',
-    'chest_xray':     'Radiographic Findings',
-    'ecg':            'ECG Findings',
-    'heart_sounds':   'Auscultation Findings',
-    'echo':           'Echocardiographic Findings',
-    'lab_results':    'Lab Findings',
-    'medication':     'Medication Review',
 };
-
-// Provenance pipeline steps per agent (static processing stages)
-const provenanceSteps = {
-    'clinical_notes': [
-        { label: 'Ledger', desc: 'Grounded facts compiled from the notes' },
-        { label: 'Timeline and conflicts', desc: 'Dates ordered; disagreements between notes kept' },
-        { label: 'Verified quotes', desc: 'Each claim checked against a span in the source note' },
-    ],
-    'structured': [
-        { label: 'Catalog', desc: 'Each table typed: columns, dates, the tests it holds, and its layout' },
-        { label: 'Planned reads', desc: 'A model names the reads: rows, one test over time, or a score' },
-        { label: 'Computed by code', desc: 'First, last, lowest, highest, change, and scores come from the table tool, not the model' },
-        { label: 'Checked twice', desc: 'A claim whose numbers are not in its read is dropped; the server checks each cited cell and value again' },
-    ],
-    'imaging': [
-        { label: 'Series selection', desc: 'The case series ranked against the question; no confident match means no read' },
-        { label: 'Slice render', desc: 'One bounded preview slice rendered from the DICOM series, with contours when asked' },
-        { label: 'Vision read', desc: 'Single-slice interpretation by a vision model; not a full study read' },
-    ],
-    'chest_xray': [
-        { label: 'Data Origin', desc: 'Posteroanterior chest radiograph, digital acquisition' },
-        { label: 'DICOM Processing', desc: 'DICOM \u2192 PNG, window/level normalization' },
-        { label: 'AI Analysis', desc: 'CheXNet DenseNet-121, 18 pathology classification' },
-    ],
-    'ecg': [
-        { label: 'Data Origin', desc: '12-lead resting ECG, bedside recording' },
-        { label: 'Format Conversion', desc: 'HL7v2 aECG \u2192 SVG waveform rendering' },
-        { label: 'Signal Analysis', desc: 'Baseline correction, QRS detection, interval measurement' },
-        { label: 'AI Interpretation', desc: 'ECG-FM transformer, trained on 1.3M ECGs' },
-    ],
-    'heart_sounds': [
-        { label: 'Data Origin', desc: 'Digital auscultation, 4 standard positions' },
-        { label: 'Audio Processing', desc: 'WAV normalization, noise reduction, segmentation' },
-        { label: 'AI Classification', desc: 'HeartNet CNN, murmur detection & grading' },
-    ],
-    'echo': [
-        { label: 'Data Origin', desc: 'Transthoracic echocardiogram, standard views' },
-        { label: 'Video Processing', desc: 'DICOM cine \u2192 MP4, frame extraction' },
-        { label: 'Chamber Quantification', desc: 'LV/RV volumes, wall motion, EF estimation' },
-        { label: 'AI Analysis', desc: 'EchoNet-Dynamic, video-based EF prediction' },
-    ],
-    'lab_results': [
-        { label: 'Data Origin', desc: 'Laboratory panel, hospital LIS' },
-        { label: 'HL7 Parsing', desc: 'HL7v2 OBX segments \u2192 structured results with reference ranges' },
-        { label: 'Trend Analysis', desc: 'Delta checks, critical value flagging, longitudinal trends' },
-    ],
-    'medication': [
-        { label: 'Data Origin', desc: 'Medication reconciliation, pharmacy system' },
-        { label: 'Regimen Parsing', desc: 'Active/discontinued classification, dose timeline construction' },
-        { label: 'Interaction Screening', desc: 'Drug-drug interaction check, contraindication review' },
-    ],
-};
-
-// Agent info for tooltip (per agent type) — model-card style
-const agentInfo = {
-    'clinical_notes': {
-        model: 'Gemini (compile-then-navigate)',
-        modelUrl: '',
-        purpose: 'Answers questions from the clinical notes with verified, span-level citations',
-        input: 'Clinical notes (.txt, and scanned pages when a transcript exists)',
-        output: 'Verified claims with highlighted source quotes and documented discrepancies',
-        method: 'Grounded fact ledger, timeline, and conflict check. Direct reading for small charts.',
-        accuracy: 'Each claim is span-grounded and entailment-checked',
-        paper: 'https://arxiv.org/abs/2512.24601',
-        license: 'N/A',
-        limitations: 'Extraction can miss facts. Inferred dates are approximate. Advisory only.',
-    },
-    'structured': {
-        model: 'Tabular specialist (model plans, code computes)',
-        modelUrl: null,
-        purpose: 'Answers from the case\'s tables: values on a date, trends, and clinical scores',
-        input: 'Tables in the case folder (CSV, TSV, JSON lines)',
-        output: 'Claims tied to table cells, and values computed by the table tool',
-        method: 'A model chooses which reads to make. Code computes every number and drops any claim whose numbers are not in its read.',
-        accuracy: 'Cited cells and computed values are checked by the server against the file',
-        paper: null,
-        license: 'Research prototype',
-        limitations: 'Only units with a listed conversion are brought to one unit. Scores use the formulas shown and need every input. Advisory only.',
-    },
-    'imaging': {
-        model: 'Gemini vision + datactrl preview',
-        modelUrl: null,
-        purpose: 'Describes a single bounded DICOM slice fetched through the datactrl harness',
-        input: 'DICOM series preview (PNG)',
-        output: 'Slice-level findings tied to the cited series, slice, and window',
-        method: 'Deterministic series ranking and slice render, then a vision model on that one slice',
-        accuracy: 'Preview only; not a full study read',
-        paper: null,
-        license: 'Research prototype',
-        limitations: 'One slice, fixed windowing, no segmentation model. Not a diagnostic report.',
-    },
-    'chest_xray': {
-        model: 'TorchXRayVision',
-        modelUrl: 'https://huggingface.co/torchxrayvision/densenet121-res224-all',
-        purpose: 'Detects and classifies thoracic pathologies on frontal chest radiographs',
-        input: 'Frontal chest X-ray (PNG)',
-        output: '18 pathology classifications: atelectasis, cardiomegaly, effusion, infiltration, pneumothorax, and others',
-        method: 'DenseNet-121 multi-label classifier trained on 700k+ images from 6 merged public datasets',
-        accuracy: 'AUC 0.84 (18 pathologies)',
-        paper: 'https://arxiv.org/abs/2111.00595',
-        license: 'Apache 2.0',
-        limitations: 'Reduced accuracy on lateral views and portable/bedside radiographs. May miss subtle nodules <1 cm.',
-    },
-    'ecg': {
-        model: 'ECG-FM',
-        modelUrl: 'https://huggingface.co/wanglab/ecg-fm',
-        purpose: 'Interprets 12-lead ECG waveforms for rhythm, conduction, and structural abnormalities',
-        input: '12-lead ECG (HL7 aECG \u2192 SVG)',
-        output: 'Rhythm classification, multi-label diagnostic statements, LVEF prediction',
-        method: 'Transformer foundation model pretrained on 1.3M ECGs via self-supervised learning',
-        accuracy: 'AUC 0.93\u20130.99',
-        paper: 'https://arxiv.org/abs/2408.05178',
-        license: 'MIT',
-        limitations: 'May miss subtle arrhythmias or pacemaker-related artifacts. Not validated for pediatric ECGs.',
-    },
-    'heart_sounds': {
-        model: 'Eko EFAST',
-        modelUrl: 'https://www.ekohealth.com/blogs/newsroom/fda-clearance-efast-sensora',
-        purpose: 'Screens for structural heart murmurs and atrial fibrillation from auscultation recordings',
-        input: 'Heart sound recording (WAV)',
-        output: 'Murmur detection (present/absent, timing, character), atrial fibrillation detection',
-        method: 'Masked autoencoder foundation model trained on 4M+ de-identified recordings',
-        accuracy: '86% sens / 84% spec',
-        paper: null,
-        license: 'Proprietary',
-        limitations: 'Performance degrades with ambient noise or poor stethoscope contact. May not detect low-grade (1/6) murmurs.',
-    },
-    'echo': {
-        model: 'EchoNet-Dynamic',
-        modelUrl: 'https://echonet.github.io/dynamic/',
-        purpose: 'Estimates left ventricular ejection fraction and detects systolic dysfunction from echo video',
-        input: 'Apical 4-chamber echocardiogram (MP4)',
-        output: 'LV ejection fraction estimation, LV segmentation, beat-to-beat cardiac function tracking',
-        method: 'Video-based 3D CNN (R2+1D ResNet) with semantic segmentation, trained on 10k+ studies',
-        accuracy: 'AUC 0.97 (EF MAE 4.1%)',
-        paper: 'https://www.nature.com/articles/s41586-020-2145-8',
-        license: 'Stanford Non-Commercial',
-        limitations: 'Optimized for apical 4-chamber view only. Accuracy decreases with poor acoustic windows or foreshortened views.',
-    },
-    'lab_results': {
-        model: 'Rule-based + Gemini 3.1 Pro',
-        modelUrl: null,
-        purpose: 'Flags abnormal values, identifies trends, and interprets clinical significance of lab panels',
-        input: 'Structured lab results (HL7v2 \u2192 PNG chart)',
-        output: 'Abnormal value flags, delta checks, critical value alerts, longitudinal trend analysis',
-        method: 'Reference range engine with delta checks + LLM-based clinical interpretation',
-        accuracy: 'Rule-based',
-        paper: null,
-        license: 'Proprietary',
-        limitations: 'Reference ranges may not account for age/sex/ethnicity-specific norms. LLM interpretation requires clinical verification.',
-    },
-    'medication': {
-        model: 'DrugBank + Gemini 3.1 Pro',
-        modelUrl: 'https://go.drugbank.com/',
-        purpose: 'Reviews medication lists for drug interactions, contraindications, and dosing concerns',
-        input: 'Medication history (CSV)',
-        output: 'Drug-drug interactions, contraindication flags, dosing timeline, regimen classification',
-        method: 'Curated pharmaceutical knowledge base (500k+ products) with LLM reasoning layer',
-        accuracy: 'Knowledge-base',
-        paper: null,
-        license: 'CC BY-NC 4.0',
-        limitations: 'May not reflect most recent FDA labeling changes. Does not account for patient-specific pharmacogenomics.',
-    },
-};
-
-// The card for a file the router read itself, with no specialist in between.
-function routerInfo(citation) {
-    const basis = MedEvidence.basisInfo(citation);
-    return {
-        model: 'Router (read directly, no specialist)',
-        modelUrl: null,
-        purpose: 'The router opened this file itself with the case tools',
-        input: citation.file || 'A case file',
-        output: 'A claim cited to that read',
-        method: citation.command
-            ? `${citation.command.tool} ${Object.entries(citation.command.arguments || {}).filter(([key]) => key !== 'resource_id').map(([key, value]) => `${key}=${typeof value === 'object' ? JSON.stringify(value) : value}`).join(' ')}`.trim()
-            : 'describe or fetch on the open case',
-        accuracy: basis ? basis.text : 'Not checked by a specialist',
-        paper: null,
-        license: 'N/A',
-        limitations: 'No specialist verified this read. A quote is located in the note but not checked for whether it supports the claim.',
-    };
-}
 
 // Extract data date for a citation from active patient's data_dates
 function getCitationDate(citation) {
@@ -1329,18 +1088,9 @@ function getCitationDate(citation) {
     return dated ? formatShortDate(dated.note_date) : '';
 }
 
-// Check if a citation has knowledge_bus conflicts
-function getCitationConflict(citation) {
-    const bus = citation.knowledge_bus;
-    if (!bus || !bus.contradicted_by || !bus.contradicted_by.length) return null;
-    const first = bus.contradicted_by[0];
-    const label = citationLabel(agentBadgeLabels, first.agent);
-    return { count: bus.contradicted_by.length, firstAgent: label, finding: first.finding };
-}
-
-// A knowledge-bus contradiction, or a documented discrepancy between notes
+// A documented discrepancy between notes
 function citationHasDiscrepancy(citation) {
-    return notesConflictsToShow(citation).length > 0 || !!getCitationConflict(citation);
+    return notesConflictsToShow(citation).length > 0;
 }
 
 // Replace [cite:X] tokens with hoverable <sup> badges
@@ -1365,26 +1115,6 @@ function citationBadge(citation, id) {
     const basis = MedEvidence.basisInfo(citation);
     const title = basis ? ` title="${escapeHtml(basis.text)}"` : '';
     return `<span class="citation-group"><sup class="citation${MedEvidence.basisClass(citation)}" data-citation="${data}"${title}>${escapeHtml(label)}<span class="citation-token">${escapeHtml(token)}</span></sup>${dateStr ? `<span class="citation-date">${dateStr}</span>` : ''}</span>`;
-}
-
-// Build a minimal citation object for a given agent + active patient (for KB hover cards)
-const agentDirMap = {
-    'clinical_notes': { dir: 'clinical-notes', ext: 'txt' },
-    'chest_xray':     { dir: 'chest-xray',     ext: 'png' },
-    'ecg':            { dir: 'ecg',             ext: 'svg' },
-    'heart_sounds':   { dir: 'heart-sounds',    ext: 'wav' },
-    'echo':           { dir: 'echo',            ext: 'mp4' },
-    'lab_results':    { dir: 'lab-results',     ext: 'png' },
-    'medication':     { dir: 'medications',     ext: 'csv' },
-};
-
-function buildCitationForAgent(agent) {
-    if (!activePatientId) return null;
-    const mapping = agentDirMap[agent];
-    if (!mapping) return null;
-    const file = `${activePatientId}.${mapping.ext}`;
-    const web_path = `/multimodal-data/${mapping.dir}/${file}`;
-    return { id: '0', agent, file, web_path, summary: '' };
 }
 
 // A real suffix such as .txt. A DICOM folder like "Neck 2.0 CE" has dots but no suffix.
@@ -1623,11 +1353,6 @@ async function showCitationPopup(anchor, citation) {
         summaryHTML = escapeHtml(citation.summary);
     }
 
-    const conflict = getCitationConflict(citation);
-    const conflictHTML = conflict
-        ? `<div class="card-conflict">\u26A0 Contradicted by ${escapeHtml(conflict.firstAgent)}${conflict.count > 1 ? ` +${conflict.count - 1}` : ''}</div>`
-        : '';
-
     const dicomHTML = type === 'dicom' && dicomPreview
         ? `<div class="dicom-caption">${escapeHtml(dicomCaption(dicomPreview))}</div>`
         : '';
@@ -1646,7 +1371,6 @@ async function showCitationPopup(anchor, citation) {
         ${MedEvidence.cellsLine(citation)}
         <div class="card-summary">${summaryHTML}</div>
         ${renderNotesConflicts(notesConflictsToShow(citation), true)}
-        ${conflictHTML}
     `;
 
     citationPopup.style.display = 'block';
@@ -1768,7 +1492,7 @@ async function resyncSession() {
         const answer = data.history[data.history.length - 1];
         removeTypingIndicator();
         if (answer && answer.role === 'assistant') {
-            addChatMessage('assistant', answer.content, answer.timestamp, answer.steps, answer.duration_ms);
+            addChatMessage('assistant', answer.content, answer.timestamp, answer.steps, answer.duration_ms, answer.uncited);
             updateCitationBadgeStates();
         }
         setProcessing(false);
@@ -2114,7 +1838,8 @@ function setLiveStatus(label, elapsedMs) {
     paintLiveSteps();
 }
 
-function addChatMessage(role, content, timestamp, steps, durationMs) {
+// `uncited` is set by the server on an answer that read nothing from the case.
+function addChatMessage(role, content, timestamp, steps, durationMs, uncited = false) {
     const messageDiv = document.createElement('div');
     messageDiv.className = `chat-message ${role}`;
     const label = role === 'user' ? 'You' : 'MedDataOS';
@@ -2133,11 +1858,15 @@ function addChatMessage(role, content, timestamp, steps, durationMs) {
         ? renderStepTrace(stepList, durationMs)
         : '';
     const timeStr = timestamp ? formatMessageTime(timestamp) : '';
+    const uncitedNote = role === 'assistant' && uncited
+        ? '<div class="message-uncited">Not from this patient\u2019s files: no file was read for this answer.</div>'
+        : '';
     messageDiv.innerHTML = `
         <div class="message-header">${escapeHtml(label)}</div>
         <div class="message-bubble">
             ${trace}
             <div class="message-content">${messageContent}</div>
+            ${uncitedNote}
         </div>
         ${timeStr ? `<span class="message-time">${timeStr}</span>` : ''}
     `;
@@ -2146,63 +1875,9 @@ function addChatMessage(role, content, timestamp, steps, durationMs) {
     scrollToBottom();
 }
 
-// Map tool names to friendly agent names
-const agentNameMap = {
-    'prepare_data_for_analysis': 'Preparation Agent',
-    'prepare_analysis': 'Analysis Agent',
-    'generate_analysis_report': 'Report Agent',
-    'classify_chest_xray': 'Chest X-Ray Agent'
-};
-
-// Track the last agent that was called
-let lastAgentName = '';
-
-// Add detailed log entry (for WebSocket streaming logs)
-function addLogEntry(data) {
-    const logEntry = document.createElement('div');
-    logEntry.className = `log-entry ${data.type}`;
-
-    const timestamp = formatTimestamp(data.timestamp);
-
-    // Determine title based on type
-    let title = '';
-    let icon = '';
-
-    if (data.type === 'tool_call') {
-        // Extract tool name from header or message
-        const toolName = data.header || data.message.split(':')[0] || '';
-        const agentName = agentNameMap[toolName.trim()] || toolName;
-        lastAgentName = agentName; // Track for matching with result
-        icon = '🤖';
-        title = `${icon} ${agentName}: Executing`;
-    } else if (data.type === 'tool_result') {
-        // Use the last agent name that was called
-        icon = '✅';
-        title = `${icon} ${lastAgentName}: Completed`;
-    }
-
-    logEntry.innerHTML = `
-        <div class="log-header">
-            <span class="log-title">${escapeHtml(title)}</span>
-            <span class="log-timestamp">${timestamp}</span>
-        </div>
-        <div class="log-message">${escapeHtml(data.message)}</div>
-    `;
-
-    chatContainer.appendChild(logEntry);
-    scrollToBottom();
-}
-
 // Scroll to bottom of chat
 function scrollToBottom() {
     chatContainer.scrollTop = chatContainer.scrollHeight;
-}
-
-// Format timestamp
-function formatTimestamp(isoString) {
-    if (!isoString) return '--:--:--';
-    const date = new Date(isoString);
-    return date.toLocaleTimeString('en-US', { hour12: false });
 }
 
 // Escape HTML to prevent XSS
@@ -2411,18 +2086,6 @@ chatContainer.addEventListener('mouseout', (e) => {
     hideTimeout = setTimeout(() => { citationPopup.style.display = 'none'; }, 150);
 });
 
-// Citation hover on provenance panel (knowledge bus badges)
-modalProvenancePanel.addEventListener('mouseover', (e) => {
-    const target = e.target.closest('.citation');
-    if (!target) return;
-    const citation = JSON.parse(decodeURIComponent(target.dataset.citation));
-    showCitationPopup(target, citation);
-});
-modalProvenancePanel.addEventListener('mouseout', (e) => {
-    if (!e.target.closest('.citation')) return;
-    hideTimeout = setTimeout(() => { citationPopup.style.display = 'none'; }, 150);
-});
-
 // Keep card open when mouse moves onto it (needed for audio/video interaction)
 citationPopup.addEventListener('mouseenter', () => clearTimeout(hideTimeout));
 citationPopup.addEventListener('mouseleave', () => { citationPopup.style.display = 'none'; });
@@ -2505,73 +2168,11 @@ async function openCitationModal(citation, pin = null, focusSpanUrl = null) {
         modalPin.style.display = 'none';
     }
 
-    // ── Agent info panel ──────────────────────────────────
-    // A file the router read itself was not checked by a specialist, so it does
-    // not get that specialist's card.
-    const info = citation.basis && citation.basis.by === 'router'
-        ? routerInfo(citation)
-        : agentInfo[citation.agent];
-    if (info) {
-        const paperHTML = info.paper
-            ? `<a href="${escapeHtml(info.paper)}" target="_blank" rel="noopener" class="agent-model-link">${info.paper.includes('arxiv') ? 'arXiv' : 'Paper'} &#x2197;</a>`
-            : 'N/A';
-        modalAgentPanel.innerHTML = `
-            <div class="agent-info-tooltip-body">
-                <div class="agent-info-tooltip-row">
-                    <span class="agent-info-tooltip-label">Model</span>
-                    <span class="agent-info-tooltip-value">${info.modelUrl ? `<a href="${escapeHtml(info.modelUrl)}" target="_blank" rel="noopener" class="agent-model-link">${escapeHtml(info.model)} &#x2197;</a>` : escapeHtml(info.model)}</span>
-                </div>
-                <div class="agent-info-tooltip-row">
-                    <span class="agent-info-tooltip-label">Purpose</span>
-                    <span class="agent-info-tooltip-value">${escapeHtml(info.purpose)}</span>
-                </div>
-                <div class="agent-info-tooltip-row">
-                    <span class="agent-info-tooltip-label">Input</span>
-                    <span class="agent-info-tooltip-value">${escapeHtml(info.input)}</span>
-                </div>
-                <div class="agent-info-tooltip-row">
-                    <span class="agent-info-tooltip-label">Output</span>
-                    <span class="agent-info-tooltip-value">${escapeHtml(info.output)}</span>
-                </div>
-                <div class="agent-info-tooltip-row">
-                    <span class="agent-info-tooltip-label">Method</span>
-                    <span class="agent-info-tooltip-value">${escapeHtml(info.method)}</span>
-                </div>
-                <div class="agent-info-tooltip-row">
-                    <span class="agent-info-tooltip-label">Accuracy</span>
-                    <span class="agent-info-tooltip-value">${escapeHtml(info.accuracy)}</span>
-                </div>
-                <div class="agent-info-tooltip-row">
-                    <span class="agent-info-tooltip-label">Paper</span>
-                    <span class="agent-info-tooltip-value">${paperHTML}</span>
-                </div>
-                <div class="agent-info-tooltip-row">
-                    <span class="agent-info-tooltip-label">License</span>
-                    <span class="agent-info-tooltip-value">${escapeHtml(info.license)}</span>
-                </div>
-                <div class="agent-info-tooltip-row">
-                    <span class="agent-info-tooltip-label">Limits</span>
-                    <span class="agent-info-tooltip-value">${escapeHtml(info.limitations)}</span>
-                </div>
-            </div>
-            <div class="agent-info-tooltip-disclaimer">Advisory only — verify clinically</div>
-        `;
-        modalAgentTab.style.display = '';
-    } else {
-        modalAgentTab.style.display = 'none';
-    }
-
-    document.querySelector('.modal-tab[data-tab="provenance"]').style.display = '';
-    document.querySelector('.modal-tab[data-tab="agent"]').style.display = '';
     modalAnnotationTags.parentElement.style.display = '';
 
-    // ── Footer provenance ──────────────────────────────────
-    let provenanceHTML = '';
+    // ── Footer: when the source data is from ───────────────
     const citDate = getCitationDate(citation);
-    if (citDate) {
-        provenanceHTML += `<div>Source data: ${citDate}</div>`;
-    }
-    modalProvenance.innerHTML = provenanceHTML;
+    modalFooter.innerHTML = citDate ? `<div>Source data: ${citDate}</div>` : '';
 
     // ── Annotations ─────────────────────────────────────────
     const annotations = pin ? (pin.annotations || { text: '', tags: [] }) : { text: '', tags: [] };
@@ -2653,12 +2254,6 @@ async function openCitationModal(citation, pin = null, focusSpanUrl = null) {
         modalSummary.textContent = citation.summary;
     }
 
-    // Mark Provenance tab if citation has conflicts
-    const provTab = modalTabToggle.querySelector('.modal-tab[data-tab="provenance"]');
-    if (provTab) {
-        provTab.classList.toggle('tab-has-conflict', citationHasDiscrepancy(citation));
-    }
-
     // Show modal
     citationBackdrop.classList.add('open');
     citationModal.classList.add('open');
@@ -2724,127 +2319,12 @@ function renderAnnotationTags(activeTags) {
     });
 }
 
-// Build provenance pipeline HTML for a citation
-function buildProvenanceHTML(citation) {
-    const steps = provenanceSteps[citation.agent] || [];
-    const bus = citation.knowledge_bus || { supported_by: [], contradicted_by: [] };
-    const agentLabel = citationLabel(agentBadgeLabels, citation.agent);
-
-    // Map agent name to data_dates directory key
-    const agentToDirKey = (agent) => {
-        if (agent === 'medication') return 'medications';
-        return agent.replace(/_/g, '-');
-    };
-
-    // Extract data date for this citation's modality
-    const patient = activePatientId ? patientDataMap[activePatientId] : null;
-    let dataDate = '';
-    if (patient?.data_dates && citation.web_path) {
-        const parts = citation.web_path.split('/');
-        const modalityDir = parts.length >= 3 ? parts[2] : '';
-        const rawDate = patient.data_dates[modalityDir] || '';
-        if (rawDate) dataDate = formatShortDate(rawDate);
-    }
-
-    // Look up date for a knowledge bus entry by agent name
-    const getAgentDate = (agent) => {
-        if (!patient?.data_dates) return '';
-        const raw = patient.data_dates[agentToDirKey(agent)] || '';
-        return raw ? formatShortDate(raw) : '';
-    };
-
-    let html = '<div class="prov-description">How this citation was produced \u2014 from raw patient data through agent analysis to cross-modal verification.</div>';
-    html += '<div class="prov-pipeline">';
-
-    // Processing steps
-    const todayDate = formatShortDate(new Date().toISOString().slice(0, 10));
-    for (const step of steps) {
-        const dateStr = step.label === 'Data Origin' ? dataDate : todayDate;
-        const timeHTML = dateStr ? `<span class="prov-step-time">${dateStr}</span>` : '';
-        html += `<div class="prov-step">
-            <div class="prov-step-label">${escapeHtml(step.label)}${timeHTML}</div>
-            <div class="prov-step-desc">${escapeHtml(step.desc)}</div>
-        </div>`;
-    }
-
-    // Separator before knowledge bus
-    html += '<div class="prov-separator"></div>';
-
-    // Knowledge bus node
-    const hasBus = (bus.supported_by && bus.supported_by.length) || (bus.contradicted_by && bus.contradicted_by.length);
-    html += '<div class="prov-bus">';
-    html += '<div class="prov-bus-label">Cross-Modal Verification</div>';
-
-    // Helper: build a mini citation badge for a KB entry agent
-    const buildKBBadge = (entry) => {
-        const entryAgent = citationLabel(agentBadgeLabels, entry.agent);
-        const entryDate = getAgentDate(entry.agent);
-        // Try to build a citation object for hover
-        const citObj = buildCitationForAgent(entry.agent);
-        if (citObj) {
-            const data = encodeURIComponent(JSON.stringify(citObj));
-            return `<span class="citation-group"><sup class="citation prov-bus-badge" data-citation="${data}">${escapeHtml(entryAgent)}</sup>${entryDate ? `<span class="citation-date">${entryDate}</span>` : ''}</span>`;
-        }
-        return `<span class="prov-bus-agent">${escapeHtml(entryAgent)}</span>${entryDate ? `<span class="prov-step-time">${entryDate}</span>` : ''}`;
-    };
-
-    if (hasBus) {
-        if (bus.supported_by && bus.supported_by.length) {
-            html += '<div class="prov-bus-group">';
-            html += '<div class="prov-bus-group-label supported">\u2713 Supported by</div>';
-            for (const entry of bus.supported_by) {
-                html += `<div class="prov-bus-entry">
-                    <span class="prov-bus-icon supported">\u2713</span>
-                    ${buildKBBadge(entry)}
-                    <span class="prov-bus-finding">${escapeHtml(entry.finding)}</span>
-                    <span class="prov-bus-reason">\u2014 ${escapeHtml(entry.reason)}</span>
-                </div>`;
-            }
-            html += '</div>';
-        }
-        if (bus.contradicted_by && bus.contradicted_by.length) {
-            html += '<div class="prov-bus-group">';
-            html += '<div class="prov-bus-group-label contradicted">\u2717 Contradicted by</div>';
-            for (const entry of bus.contradicted_by) {
-                html += `<div class="prov-bus-entry">
-                    <span class="prov-bus-icon contradicted">\u2717</span>
-                    ${buildKBBadge(entry)}
-                    <span class="prov-bus-finding">${escapeHtml(entry.finding)}</span>
-                    <span class="prov-bus-reason">\u2014 ${escapeHtml(entry.reason)}</span>
-                </div>`;
-            }
-            html += '</div>';
-        }
-    } else if (citation._kb_loaded) {
-        html += '<div class="prov-bus-empty">No cross-modal correlations found</div>';
-    } else {
-        html += '<div class="prov-bus-loading"><span class="prov-bus-spinner"></span>Analyzing cross-modal correlations\u2026</div>';
-    }
-    html += '</div>';
-
-    // Citation generated node
-    html += `<div class="prov-citation">
-        <div class="prov-citation-label">Citation Generated<span class="prov-step-time">${todayDate}</span></div>
-        <div class="prov-citation-text">Gemini 3.1 Pro \u2014 orchestrator synthesis and citation formatting</div>
-    </div>`;
-
-    html += '</div>';
-    return html;
-}
-
 function closeCitationModal() {
     citationBackdrop.classList.remove('open');
     citationModal.classList.remove('open');
-    citationModal.classList.remove('flipped');
-    citationModal.classList.remove('agent-view');
-    citationModal.style.height = '';
-    // Reset tabs to data
-    modalTabToggle.querySelectorAll('.modal-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === 'data'));
     // Stop any playing media
     modalBody.querySelectorAll('video, audio').forEach(el => { el.pause(); el.src = ''; });
     modalBody.innerHTML = '';
-    modalProvenancePanel.innerHTML = '';
-    modalAgentPanel.innerHTML = '';
     currentModalPin = null;
 }
 
@@ -2876,42 +2356,13 @@ modalPin.addEventListener('click', async () => {
     }
 });
 
-// Tab toggle — switch between data, provenance, and agent views
-modalTabToggle.addEventListener('click', (e) => {
-    const tab = e.target.closest('.modal-tab');
-    if (!tab || !modalCitation) return;
-    const target = tab.dataset.tab;
-    // Lock height before toggling to prevent jump
-    if (target !== 'data' && !citationModal.style.height) {
-        citationModal.style.height = citationModal.offsetHeight + 'px';
-    }
-    citationModal.classList.toggle('flipped', target === 'provenance');
-    citationModal.classList.toggle('agent-view', target === 'agent');
-    // Update active tab
-    modalTabToggle.querySelectorAll('.modal-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === target));
-    // Build provenance content on first flip
-    if (target === 'provenance' && !modalProvenancePanel.innerHTML) {
-        modalProvenancePanel.innerHTML = buildProvenanceHTML(modalCitation);
-    }
-    if (target === 'data') {
-        citationModal.style.height = '';
-    }
-});
-
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && lightboxEl) {
         closeLightbox();
         return;
     }
     if (e.key === 'Escape' && citationModal.classList.contains('open')) {
-        if (citationModal.classList.contains('flipped') || citationModal.classList.contains('agent-view')) {
-            citationModal.classList.remove('flipped');
-            citationModal.classList.remove('agent-view');
-            citationModal.style.height = '';
-            modalTabToggle.querySelectorAll('.modal-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === 'data'));
-        } else {
-            closeCitationModal();
-        }
+        closeCitationModal();
     }
 });
 

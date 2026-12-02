@@ -251,11 +251,14 @@ class HarnessTools:
         arguments: dict,
         workspace: Path | None = None,
         case_root: Path | None = None,
+        case_paths: list[str] | None = None,
     ) -> dict:
         """Run one of these tools. Failures come back as results, never raised.
 
         ``workspace`` and ``case_root`` are the session's folders, for the
-        sandbox tools. A ``view_image`` result carries the picture under
+        sandbox tools. ``case_paths`` are the case files an agent held to some
+        kinds of file may read in ``exec``; None leaves it the whole case. A
+        ``view_image`` result carries the picture under
         ``attach_image``, for the loop to send as a message the model can see.
         """
         handlers: dict[str, Callable[[dict], Any]] = {
@@ -271,7 +274,11 @@ class HarnessTools:
 
         if self.sandbox_problem is None and workspace is not None:
             handlers["exec"] = lambda arguments: run_command(
-                self.sandbox, workspace, case_root, str(arguments.get("command") or "")
+                self.sandbox,
+                workspace,
+                case_root,
+                str(arguments.get("command") or ""),
+                case_paths=case_paths,
             )
             handlers["view_image"] = lambda arguments: image_for_model(
                 workspace, str(arguments.get("path") or "")

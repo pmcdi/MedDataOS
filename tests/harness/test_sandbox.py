@@ -188,7 +188,7 @@ def test_exec_and_view_image_are_offered_only_when_the_sandbox_can_run(
 def test_exec_runs_in_the_session_workspace(tmp_path, ready_tools, monkeypatch):
     seen = {}
 
-    def fake_run(settings, workspace, case_root, command):
+    def fake_run(settings, workspace, case_root, command, case_paths=None):
         seen.update(workspace=workspace, case_root=case_root, command=command)
         return {"exit_code": 0, "stdout": "2.25\n", "stderr": ""}
 
@@ -264,3 +264,108 @@ def test_the_loop_adds_follow_up_messages_after_tool_results():
         "assistant",
     ]
     assert json.loads(loop.messages[2]["content"]) == {"status": "ok"}
+
+
+# ---------------------------------------------------------------------------
+# An agent held to some kinds of file sees only those files under /case.
+# ---------------------------------------------------------------------------
+
+
+def _case(tmp_path: Path) -> Path:
+    case = tmp_path / "case"
+    (case / "Neck CT").mkdir(parents=True)
+    (case / "Neck CT" / "1.dcm").write_text("")
+    (case / "consult.txt").write_text("note")
+    (case / "labs.csv").write_text("a,b")
+    return case
+
+
+def _bind(source: Path, target: str) -> str:
+    return f'--mount=type=bind,"source={source.resolve()}","target={target}",readonly'
+
+
+def test_an_agent_held_to_some_files_sees_only_those(tmp_path):
+    case = _case(tmp_path)
+    command = sandbox.docker_command(
+        settings(tmp_path), tmp_path / "ws", case, "ls", case_paths=["Neck CT"]
+    )
+
+    assert _bind(case / "Neck CT", "/case/Neck CT") in command
+    assert f"--volume={case.resolve()}:/case:ro" not in command
+    assert not any("consult.txt" in part or "labs.csv" in part for part in command)
+
+
+def test_a_path_outside_the_case_is_never_mounted(tmp_path):
+    case = _case(tmp_path)
+    (tmp_path / "secret.txt").write_text("x")
+    command = sandbox.docker_command(
+        settings(tmp_path),
+        tmp_path / "ws",
+        case,
+        "ls",
+        case_paths=["../secret.txt", str(tmp_path / "secret.txt"), "missing.txt"],
+    )
+
+    assert not any("secret" in part or "missing" in part for part in command)
+
+
+def test_an_agent_that_reads_no_files_gets_no_case(tmp_path):
+    case = _case(tmp_path)
+    command = sandbox.docker_command(
+        settings(tmp_path), tmp_path / "ws", case, "ls", case_paths=[]
+    )
+
+    assert not any(":/case" in part or "target=/case" in part for part in command)
+
+
+def test_exec_passes_the_files_an_agent_may_read(tmp_path, ready_tools, monkeypatch):
+    seen = {}
+
+    def fake_run(settings, workspace, case_root, command, case_paths=None):
+        seen["case_paths"] = case_paths
+        return {"exit_code": 0, "stdout": "", "stderr": ""}
+
+    monkeypatch.setattr("meddataos.harness.tools.run_command", fake_run)
+    ready_tools.run(
+        "exec", {"command": "ls"}, tmp_path / "ws", tmp_path / "case", ["Neck CT"]
+    )
+
+    assert seen["case_paths"] == ["Neck CT"]
+
+
+def _docker_can_run() -> bool:
+    import shutil
+    import subprocess
+
+    if shutil.which("docker") is None:
+        return False
+
+    listed = subprocess.run(
+        ["docker", "image", "inspect", "debian:bookworm-slim"],
+        capture_output=True,
+        check=False,
+    )
+    return listed.returncode == 0 and "runc" in sandbox.docker_runtimes()
+
+
+@pytest.mark.skipif(not _docker_can_run(), reason="docker with runc and the image")
+def test_a_real_container_shows_an_agent_only_its_files(tmp_path):
+    # runc, not gVisor: this checks the mounts, not the isolation.
+    case = _case(tmp_path)
+    (case / "Neck, 2.0 CE").mkdir()
+    (case / "Neck, 2.0 CE" / "2.dcm").write_text("")
+    (tmp_path / "ws").mkdir()
+    result = sandbox.run_command(
+        settings(tmp_path, runtime="runc"),
+        tmp_path / "ws",
+        case,
+        "find /case -type f | sort",
+        case_paths=["Neck CT", "Neck, 2.0 CE"],
+    )
+
+    assert result["exit_code"] == 0, result
+    # The notes and the table are not there; a comma in a name survives.
+    assert result["stdout"].splitlines() == [
+        "/case/Neck CT/1.dcm",
+        "/case/Neck, 2.0 CE/2.dcm",
+    ]

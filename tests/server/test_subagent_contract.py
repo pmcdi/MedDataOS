@@ -133,9 +133,7 @@ def test_background_from_a_reference_page_is_plain_text():
         ([], False),
     ],
 )
-def test_a_run_is_background_only_when_it_saw_nothing_of_the_patient(
-    calls, background
-):
+def test_a_run_is_background_only_when_it_saw_nothing_of_the_patient(calls, background):
     conversation = dispatch.Conversation(
         [], "s1", client=object(), tools=[], by="dicom", harness_tool_names=()
     )
@@ -162,6 +160,142 @@ def test_a_read_of_another_run_cannot_be_cited():
     result, conversation = consult(CITED, {})
 
     assert result["status"] == "error"
-    assert "'c1' is not a tool result from this question" in (
-        conversation.messages[1]["content"]
+    assert (
+        "'c1' is not a tool result from this question"
+        in (conversation.messages[1]["content"])
     )
+
+
+# ---------------------------------------------------------------------------
+# A quote that does not support its sentence is not kept as a finding.
+# ---------------------------------------------------------------------------
+
+TWO_NOTE_READS = {
+    "c1": {
+        **NOTE_READ["c1"],
+        "span": {
+            **NOTE_READ["c1"]["span"],
+            "text": "Treatment completed. Mucositis grade 2.",
+        },
+    },
+}
+SUPPORTED_AND_NOT = json.dumps(
+    {
+        "response": "Treatment finished [cite:c1]. A recurrence was found [cite:c2].",
+        "citations": [
+            {
+                "kind": "note",
+                "cite": "c1",
+                "summary": "Completion note.",
+                "evidence": [{"claim": "finished", "quote": "Treatment completed"}],
+            },
+            {
+                "kind": "note",
+                "cite": "c2",
+                "summary": "Completion note.",
+                "evidence": [{"claim": "recurrence", "quote": "Mucositis grade 2"}],
+            },
+        ],
+    }
+)
+
+
+class Judge:
+    """A model that finds any sentence about a recurrence unsupported."""
+
+    url = "fake"
+    last_usage = None
+
+    def complete(self, messages, tools, response_format=None) -> dict:
+        prompt = messages[-1]["content"]
+        results = []
+
+        for block in prompt.split("\n[")[1:]:
+            item_id = int(block.split("]", 1)[0])
+            sentence = block.split("SENTENCE:", 1)[1].split("\n", 1)[0]
+            verdict = "unsupported" if "recurrence" in sentence else "supported"
+            results.append({"id": item_id, "verdict": verdict, "reason": "r"})
+
+        return {"role": "assistant", "content": json.dumps({"results": results})}
+
+
+def test_a_finding_whose_quote_does_not_support_it_is_dropped(monkeypatch):
+    monkeypatch.setattr(dispatch, "support_client", lambda: Judge())
+    second = {**TWO_NOTE_READS["c1"], "arguments": {"resource_id": "note:2"}}
+    result, _conversation = consult(
+        SUPPORTED_AND_NOT, {"c1": TWO_NOTE_READS["c1"], "c2": second}
+    )
+
+    assert result["status"] == "ok"
+    (kept,) = result["findings"]
+    assert "finished" in kept["text"]
+    assert "recurrence" not in json.dumps(result["findings"])
+
+
+def test_a_kept_finding_carries_its_support_verdict(monkeypatch):
+    monkeypatch.setattr(dispatch, "support_client", lambda: Judge())
+
+    with _specialist_case() as state:
+        conversation = Scripted(CITED, NOTE_READ, False)
+        state.calls["s1"] = dict(NOTE_READ)
+        asyncio.run(dispatch.run_consult("notes", conversation, "s1"))
+        (finding,) = state.findings["s1"].values()
+
+    assert finding.citation["support"]["verdict"] == "supported"
+
+
+def test_a_reply_whose_every_quote_is_unsupported_is_sent_back(monkeypatch):
+    monkeypatch.setattr(dispatch, "support_client", lambda: Judge())
+    misread = CITED.replace("Treatment finished", "A recurrence was found")
+    result, conversation = consult(misread, NOTE_READ)
+
+    assert result["status"] == "error"
+    assert "do not support" in conversation.messages[1]["content"]
+
+
+# ---------------------------------------------------------------------------
+# exec reads only the files an agent may read, like describe and fetch.
+# ---------------------------------------------------------------------------
+
+
+class Tools:
+    """Harness tools that record what exec was given."""
+
+    def __init__(self) -> None:
+        self.case_paths: object = "not called"
+
+    def run(self, name, arguments, workspace=None, case_root=None, case_paths=None):
+        self.case_paths = case_paths
+        return {"status": "ok", "name": name, "result": {"exit_code": 0}}
+
+
+def _exec(by: str, scope, monkeypatch) -> object:
+    tools = Tools()
+    monkeypatch.setattr(dispatch, "harness_tools", lambda: tools)
+    conversation = dispatch.Conversation(
+        [],
+        "s1",
+        client=object(),
+        tools=[{"type": "function", "function": {"name": "exec"}}],
+        by=by,
+        harness_tool_names={"exec"},
+        scope=scope,
+    )
+    call = {"function": {"name": "exec", "arguments": json.dumps({"command": "ls"})}}
+
+    with _specialist_case():
+        asyncio.run(conversation._run_call(call))
+
+    return tools.case_paths
+
+
+def test_an_agent_that_reads_images_runs_code_on_the_images_only(monkeypatch):
+    assert _exec("dicom", frozenset({"dicom"}), monkeypatch) == ["Neck CT"]
+
+
+def test_an_agent_that_reads_notes_runs_code_on_the_notes_only(monkeypatch):
+    assert _exec("notes", frozenset({"note"}), monkeypatch) == ["completion.txt"]
+
+
+def test_the_router_runs_code_on_the_whole_case(monkeypatch):
+    assert _exec("router", None, monkeypatch) is None

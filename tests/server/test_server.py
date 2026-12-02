@@ -70,6 +70,9 @@ def running_server(
         HARNESS_MCP_USER=str(scratch / "mcp-user.json"),
         HARNESS_MCP_PROJECT=str(scratch / "mcp-project.json"),
         HARNESS_MCP_LOCAL=str(scratch / "mcp-local.json"),
+        # The fake models answer scripted turns. Judging quote support would ask
+        # them one more question; tests/core/test_support.py covers the judge.
+        HARNESS_SUPPORT_CHECK="off",
     )
     env.update(settings)
     command = [sys.executable, "-m", "meddataos.server", str(case_folder)]

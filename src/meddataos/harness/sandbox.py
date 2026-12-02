@@ -8,7 +8,8 @@ Off unless ``HARNESS_SANDBOX=docker``. Each ``exec`` is one ``docker run``:
 - no network, every capability dropped, no new privileges, a read-only root,
   and limits on memory, CPU and processes;
 - the session workspace is the only writable mount, at ``/workspace``; the case
-  folder is at ``/case``, read-only;
+  folder is at ``/case``, read-only. An agent held to some kinds of file gets
+  only those files and folders there, each at its own place under ``/case``;
 - a run that passes the timeout is killed twice over: ``timeout -s KILL`` inside
   the container stops the command, and the named container is removed from the
   host if it is still there. Killing the ``docker`` client alone would leave
@@ -141,11 +142,13 @@ def docker_command(
     case_root: Path | None,
     command: str,
     name: str = "",
+    case_paths: list[str] | None = None,
 ) -> list[str]:
     """The ``docker run`` that executes one shell command in the sandbox.
 
     ``name`` names the container so the host can remove it if it outlives the
-    timeout.
+    timeout. ``case_paths`` are the case's files and folders, relative to
+    ``case_root``, that the command may read; None mounts the whole case.
     """
     environment = settings.python_env.resolve()
     arguments = [
@@ -168,12 +171,47 @@ def docker_command(
         "--env=PYTHONDONTWRITEBYTECODE=1",
     ]
 
-    if case_root is not None:
+    if case_root is not None and case_paths is None:
         arguments.append(f"--volume={case_root.resolve()}:{CONTAINER_CASE}:ro")
+    elif case_root is not None:
+        arguments += [
+            _read_only_bind(source, f"{CONTAINER_CASE}/{relative}")
+            for source, relative in _inside(case_root, case_paths or [])
+        ]
 
     # KILL, not TERM: a script that traps TERM must still stop.
     limit = ["timeout", "-s", "KILL", f"{max(1, int(settings.timeout))}"]
     return [*arguments, settings.image, *limit, "/bin/sh", "-c", command]
+
+
+def _inside(case_root: Path, paths: list[str]) -> list[tuple[Path, str]]:
+    """Each path that names an existing file or folder in the case, resolved.
+
+    A path that leaves the case (``..``, an absolute path, a link out) is dropped,
+    so a scope can never mount more than the case holds.
+    """
+    root = case_root.resolve()
+    found: list[tuple[Path, str]] = []
+
+    for path in paths:
+        source = (root / path).resolve()
+
+        if source != root and source.is_relative_to(root) and source.exists():
+            found.append((source, source.relative_to(root).as_posix()))
+
+    return found
+
+
+def _read_only_bind(source: Path, target: str) -> str:
+    """A read-only bind mount. Quoted, so a comma or colon in a name is kept."""
+
+    def quoted(field: str) -> str:
+        return '"' + field.replace('"', '""') + '"'
+
+    return (
+        f"--mount=type=bind,{quoted(f'source={source}')},"
+        f"{quoted(f'target={target}')},readonly"
+    )
 
 
 def isolation_flags(settings: SandboxSettings) -> list[str]:
@@ -192,9 +230,16 @@ def isolation_flags(settings: SandboxSettings) -> list[str]:
 
 
 def run_command(
-    settings: SandboxSettings, workspace: Path, case_root: Path | None, command: str
+    settings: SandboxSettings,
+    workspace: Path,
+    case_root: Path | None,
+    command: str,
+    case_paths: list[str] | None = None,
 ) -> dict:
-    """Run one command and return its exit code and (trimmed) output."""
+    """Run one command and return its exit code and (trimmed) output.
+
+    ``case_paths`` limits what of the case it can read; see ``docker_command``.
+    """
     reason = unavailable_reason(settings)
 
     if reason:
@@ -211,7 +256,7 @@ def run_command(
 
     try:
         completed = subprocess.run(
-            docker_command(settings, workspace, case_root, command, name),
+            docker_command(settings, workspace, case_root, command, name, case_paths),
             capture_output=True,
             text=True,
             timeout=settings.timeout + HOST_GRACE_SECONDS,

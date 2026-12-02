@@ -5,7 +5,8 @@ not_for: lab tables, trends and computed scores (tabular), or anything measured 
 reads: note
 skills: chart-evidence, clinical-timeline, tumor-profile, radiotherapy-course,
   source-conflicts
-tools: notes_search, describe, fetch, ledger_query, notes_timeline, notes_conflicts
+tools: notes_search, describe, fetch, ledger_query, notes_timeline, notes_conflicts,
+  exec
 ---
 # Chart abstractor
 

@@ -727,7 +727,9 @@ class Contract:
             recorded = Contract.returned_by(call)
             kind, checked = "computed", "server" if recorded else "none"
         elif has_quotes:
-            located = isinstance(call, dict) and isinstance(call.get("span"), dict)
+            # Checked only when every quote is a passage of the text its read
+            # returned, not merely when the read kept that text.
+            located = Contract._quotes_found(citation, call)
             kind = "quote"
             checked = "server" if located else "none"
 
@@ -743,6 +745,23 @@ class Contract:
             kind, checked = "file", "none"
 
         return {"type": kind, "checked": checked, "by": by}
+
+    @staticmethod
+    def _quotes_found(citation: dict, call: dict | None) -> bool:
+        """Whether every quote on this citation is in the text its read returned."""
+        text = Contract._fetched_text(call)
+
+        if text is None:
+            return False
+
+        quoted = [
+            item
+            for item in citation.get("evidence") or []
+            if isinstance(item, dict) and item.get("quote")
+        ]
+        return all(
+            Contract._quote_problem("", item, text, call) is None for item in quoted
+        )
 
     @staticmethod
     def _fill_notes(citation: dict, call: dict) -> None:
