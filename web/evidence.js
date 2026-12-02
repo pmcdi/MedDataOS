@@ -39,7 +39,10 @@ const MedEvidence = (() => {
     function basisInfo(citation) {
         const basis = citation && citation.basis;
         if (!basis || !BASIS[basis.type]) return null;
-        const by = basis.by === 'router' ? 'the router' : `the ${basis.by} specialist`;
+        // The server reads a passage itself to add a documented death.
+        const by = basis.by === 'router' || basis.by === 'server'
+            ? `the ${basis.by}`
+            : `the ${basis.by} specialist`;
         return {
             type: basis.type,
             checked: basis.checked || 'none',

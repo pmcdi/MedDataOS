@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>MedDataOS - Medical Data Operating System</title>
-    <link rel="stylesheet" href="/static/style.css?v=78">
+    <link rel="stylesheet" href="/static/style.css?v=79">
 </head>
 <body>
     <div class="container">
@@ -111,16 +111,9 @@
     <div id="citation-modal" class="citation-modal">
         <div class="modal-header">
             <span class="modal-agent" id="modal-agent"></span>
-            <button class="modal-close" id="modal-close">&times;</button>
-        </div>
-        <div class="modal-toolbar">
-            <div class="modal-tab-toggle" id="modal-tab-toggle">
-                <button class="modal-tab active" data-tab="data">Data</button>
-                <button class="modal-tab" data-tab="provenance">Provenance</button>
-                <button class="modal-tab" data-tab="agent" id="modal-agent-tab">Agent</button>
-            </div>
             <div class="modal-actions">
                 <button class="btn-pin" id="modal-pin" title="Pin citation">&#x1F4CC;</button>
+                <button class="modal-close" id="modal-close">&times;</button>
             </div>
         </div>
         <div class="modal-body" id="modal-body"></div>
@@ -129,16 +122,14 @@
             <div class="annotation-tags" id="modal-annotation-tags"></div>
             <textarea id="modal-annotation-text" placeholder="Add clinical notes..." rows="2"></textarea>
         </div>
-        <div class="modal-footer" id="modal-provenance"></div>
-        <div class="modal-provenance-panel" id="modal-provenance-panel"></div>
-        <div class="modal-agent-panel" id="modal-agent-panel"></div>
+        <div class="modal-footer" id="modal-footer"></div>
     </div>
 
     <!-- Markdown rendering -->
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
 
-    <script src="/static/evidence.js?v=2"></script>
-    <script src="/static/app.js?v=89"></script>
+    <script src="/static/evidence.js?v=3"></script>
+    <script src="/static/app.js?v=90"></script>
 </body>
 </html>

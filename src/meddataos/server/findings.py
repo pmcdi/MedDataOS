@@ -19,7 +19,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from meddataos.core.verifier import Answer, Contract, discrepancies, schema
+from meddataos.core.verifier import Answer, Contract, discrepancies, schema, support
 from meddataos.core.verifier.paths import path_key
 from meddataos.server.case import case
 from meddataos.server.state import log, short_session, state
@@ -193,6 +193,11 @@ def cites(text: str) -> bool:
     return _cited(text) is not None
 
 
+def cited(text: str) -> dict | None:
+    """The reply as the citation JSON, or None when it is not."""
+    return _cited(text)
+
+
 def accept(
     session_id: str,
     specialist: str,
@@ -201,18 +206,21 @@ def accept(
     verdict: Answer,
     *,
     background: bool = False,
+    supported: support.Support | None = None,
 ) -> dict:
     """Keep each usable citation as a finding and return what the router is told.
 
     ``text`` passed the citation check as ``verdict``. The returned ``result`` is
     that reply with its markers renamed to finding ids. ``background`` says the
     reply is about reference material, which has no citation to keep.
+    ``supported`` is what the judge said of its quotes; a kept finding carries
+    its verdict.
     """
     result: dict = {"status": "ok", "name": f"consult_{specialist}", "result": text}
     parsed = _cited(text)
 
     if parsed is not None and session_id in state.pending:
-        _keep(session_id, specialist, reply, parsed, verdict, result)
+        _keep(session_id, specialist, reply, parsed, verdict, result, supported)
     elif parsed is None and background:
         result["background"] = True
     elif parsed is None:
@@ -252,6 +260,7 @@ def _keep(
     parsed: dict,
     verdict: Answer,
     result: dict,
+    supported: support.Support | None = None,
 ) -> None:
     store = state.findings.setdefault(session_id, {})
     taken = sum(1 for item in store.values() if item.specialist == specialist)
@@ -277,9 +286,13 @@ def _keep(
 
         taken += 1
         renamed[marker] = f"{specialist}.{taken}"
-        kept.append(
-            _checked(citation, renamed[marker], specialist, verdict.calls, files)
-        )
+        checked = _checked(citation, renamed[marker], specialist, verdict.calls, files)
+
+        if supported is not None:
+            # Judged under the reply's own marker, which the copy keeps as cite.
+            support.stamp([checked], supported)
+
+        kept.append(checked)
 
     response = MARKER.sub(
         lambda match: f"[cite:{renamed.get(match.group(1), match.group(1))}]",
@@ -449,6 +462,45 @@ def splice(session_id: str, text: str) -> str:
     merged["response"] = response
     merged["citations"] = own + [copy.deepcopy(store[name].citation) for name in used]
     return json.dumps(merged, ensure_ascii=False)
+
+
+STITCHED_INTRO = (
+    "The agent could not write an answer whose citations all held up, so these "
+    "are the checked findings, as the agents gave them:"
+)
+
+
+def stitched(session_id: str) -> str | None:
+    """An answer made of the question's checked findings, or None if it has none.
+
+    Used when the router's own answer was refused every time. Each finding's
+    sentences were checked when its agent answered, so they are shown as they
+    were, each once, with a marker only for a finding that is held.
+    """
+    store = state.findings.get(session_id) or {}
+    sentences: list[str] = []
+
+    for finding in store.values():
+        for sentence in _SENTENCE_END.split(finding.text):
+            kept = _keep_held_markers(sentence, store).strip()
+
+            if kept and MARKER.search(kept) and kept not in sentences:
+                sentences.append(kept)
+
+    if not sentences:
+        return None
+
+    response = STITCHED_INTRO + "\n\n" + "\n".join(f"- {item}" for item in sentences)
+    return splice(session_id, json.dumps({"response": response, "citations": []}))
+
+
+def _keep_held_markers(text: str, store: dict[str, Finding]) -> str:
+    """The text without markers that name no held finding, such as a dropped read."""
+    return re.sub(
+        r"\s*\[cite:([^\]]+)\]",
+        lambda match: match.group(0) if match.group(1) in store else "",
+        text,
+    )
 
 
 def _disputed(parsed: dict | None) -> list[str]:

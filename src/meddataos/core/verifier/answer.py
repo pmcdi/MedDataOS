@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 
 from meddataos.core.verifier import discrepancies, schema
 from meddataos.core.verifier.contract import Contract
@@ -41,13 +42,27 @@ class Answer:
         known: list[dict],
         calls: dict[str, dict] | None = None,
         findings: frozenset[str] = frozenset(),
+        every_citation: bool = False,
+        unsupported: Mapping[str, str] | None = None,
     ) -> None:
-        """Keep the reply and the files opened while it was written."""
+        """Keep the reply and the files opened while it was written.
+
+        ``every_citation`` refuses a reply when any of its own citations is
+        unusable. The page shows every citation of the final answer, so one that
+        fails must not ride along with one that passes. A subagent's reply is
+        judged without it: its unusable citations are dropped from its findings.
+
+        ``unsupported`` is why a citation's quotes do not support the sentence
+        that cites them, by marker, as ``support.check`` judged. Such a citation
+        is unusable like one the contract refuses.
+        """
         self.text = text.strip()
         self.opened = opened
         self.known = known
         self.calls = calls or {}
         self.findings = findings
+        self.every_citation = every_citation
+        self.unsupported = dict(unsupported or {})
         self._problem = self._UNSET
 
     @property
@@ -123,7 +138,8 @@ class Answer:
         except json.JSONDecodeError:
             if "{" in self.text:
                 return (
-                    "The reply has text outside the JSON object, or the JSON isinvalid."
+                    "The reply has text outside the JSON object, "
+                    "or the JSON is invalid."
                 )
             if self.findings and not self.opened:
                 return (
@@ -167,12 +183,21 @@ class Answer:
 
         problems = [
             Contract.citation_problem(item, response, self.calls, self._web_paths())
+            or self._support_problem(item)
             for item in own
         ]
 
         if not trusted and (not own or all(problems)):
             found = "; ".join(item for item in problems if item) or "the list is empty"
             return f"No citation is usable: {found}."
+
+        unusable = [item for item in problems if item]
+
+        if self.every_citation and unusable:
+            return (
+                f"Every citation must be usable: {'; '.join(unusable)}. Fix it, "
+                "or drop it with the words it supports."
+            )
 
         return (
             self._unknown_finding(response, own)
@@ -218,9 +243,21 @@ class Answer:
 
         handle = citation.get("cite")
         call = self.calls.get(handle) if isinstance(handle, str) else None
-        return schema.shape_problem(citation, call) or Contract.citation_problem(
-            citation, response, self.calls, self._web_paths()
+        return (
+            schema.shape_problem(citation, call)
+            or Contract.citation_problem(
+                citation, response, self.calls, self._web_paths()
+            )
+            or self._support_problem(citation)
         )
+
+    def _support_problem(self, citation: object) -> str | None:
+        """Why this citation's quotes do not support its sentence, or None."""
+        if not isinstance(citation, dict):
+            return None
+
+        marker = citation.get("cite") or citation.get("id")
+        return self.unsupported.get(str(marker)) if marker else None
 
     def _unknown_finding(self, response: str, own: list) -> str | None:
         """A marker shaped like a finding id that no specialist returned."""

@@ -36,7 +36,7 @@ from meddataos.core.datactrl.utils.notes_index import resolve_note_date
 from meddataos.core.datactrl.utils.scores import SCORES
 from meddataos.core.verifier import schema
 from meddataos.harness.agents import AGENTS_DIR, load_agents
-from meddataos.harness.grants import mcp_server
+from meddataos.harness.grants import covers, mcp_server
 from meddataos.harness.ledger import fact_row
 from meddataos.harness.ledger import tool_definitions as ledger_tools
 from meddataos.harness.notes.conflicts import _date_conflicts
@@ -487,6 +487,22 @@ def test_an_agent_is_granted_no_tool_its_skills_do_not_use(name):
     }
 
     assert set(agent.tools) <= used
+
+
+@pytest.mark.parametrize("name", AGENTS)
+def test_an_agent_is_granted_every_tool_its_skills_use(name):
+    # A skill that sends an agent to a tool it lacks turns that step into a need
+    # every time: the notes agent could date events but never count the days
+    # between them.
+    agent = AGENTS[name]
+    lacking = [
+        (skill, tool)
+        for skill in agent.skills
+        for tool in (*SKILLS[skill].requires, *SKILLS[skill].uses)
+        if not covers(agent.tools, tool)
+    ]
+
+    assert lacking == []
 
 
 def test_no_agent_can_change_the_case():

@@ -161,7 +161,7 @@ An agent whose description could be another's is one agent too many. Write `not_
 
 The server stops and names the file when an agent could not work as written: a key nobody reads (`tool:` for `tools:`), a key given twice, a name its findings could not carry, no description or body, no tools, an unknown skill or plain tool, a skill or tool listed twice, reads that its tools contradict, a skill's `requires` left uncovered, or a bad `max_steps` or `model_api`. So does a `[agent.<name>]` table with no file, or with a key nobody reads.
 
-What would load and work badly is in `tests/harness/test_definitions.py`: an agent that does not say when to use a skill it carries, a tool no skill of its uses, a `not_for` that forgets another agent, two agents with one job.
+What would load and work badly is in `tests/harness/test_definitions.py`: an agent that does not say when to use a skill it carries, a tool no skill of its uses, a tool one of its skills uses that it is not granted, a `not_for` that forgets another agent, two agents with one job.
 
 ## Local overrides
 

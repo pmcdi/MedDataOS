@@ -163,6 +163,14 @@ class Case:
             for ref in self._rows()
         ]
 
+    def paths_of(self, scope: frozenset[str]) -> list[str]:
+        """The case's files and folders of these kinds, relative to its root."""
+        return [
+            str(ref["path"])
+            for ref in self._rows()
+            if ref.get("modality") in scope and ref.get("path")
+        ]
+
     def identifiers(self) -> list[str]:
         """What names this patient: the case folder, file patient ids, the name.
 
@@ -396,7 +404,9 @@ class Case:
             if isinstance(citation, dict) and not citation.get("finding"):
                 handle = citation.get("cite")
                 call = calls.get(handle) if isinstance(handle, str) else None
-                citation["basis"] = Contract.basis(citation, call, "router")
+                # The router's reads, and any the server made itself.
+                by = str(call.get("by") or "router") if call else "router"
+                citation["basis"] = Contract.basis(citation, call, by)
 
         return json.dumps(parsed)
 

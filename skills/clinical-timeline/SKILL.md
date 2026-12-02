@@ -19,8 +19,10 @@ Says when things happened, and how sure the record is.
 4. Keep the precision the note gives: 2011 stays 2011.
 5. Never count days or months yourself. Quote the note's own interval when it gives
    one. Otherwise an interval is computed: by `fetch` `view=score` with `name=interval`
-   and `inputs` `from_date` and `to_date`, on a table you may read, or by `exec`. If you
-   can do neither, give both dates, and put the interval under needs.
+   and `inputs` `from_date` and `to_date`, on a table you may read, or by `exec`, with
+   a script that prints the days between the two dates as the notes write them. Cite
+   it as a derived citation whose `inputs` name the `exec` call and both note reads. If
+   you can do neither, give both dates, and put the interval under needs.
 6. For "today", "now" or "current", give the last documented value with its date, and the
    vital status if the notes give one. Never extrapolate past the record.
 

@@ -6,7 +6,7 @@ Every claim in an answer points at something the model read during that question
 
 When the model calls `describe` or `fetch`, the server records what came back and gives the read a token: `c1`, `c2`, and so on. The model cites by token, `[cite:c1]`, right after the words that read supports. Because the server holds the record, it can check the claim against the file instead of trusting the model's account of it.
 
-Only reads count. A file the model never opened cannot be cited, and if it opened no file at all, it must answer in plain text without citations.
+Only reads count. A file the model never opened cannot be cited, and if it opened no file at all, it must answer in plain text without citations. The page marks such an answer as not from this patient's files.
 
 A subagent is held to more. It cites the reads of its own run, and every claim must be cited, unless its answer is from reference pages alone. When it cites nothing, the router is shown what its files do not say and what it lacks, and not its prose: the router could only repeat that without a citation.
 
@@ -19,10 +19,24 @@ A subagent is held to more. It cites the reads of its own run, and every claim m
 | A DICOM series | Describe what the read showed; metadata citations may name the fields they rest on | The slice or metadata |
 | A computed value | Name how it was computed and which reads went in. The value must be one the cited run actually returned | The inputs and the method |
 
+Every citation of the final answer must pass: one that fails sends the whole answer back to the router, even when its other citations pass. A subagent's citation that fails is dropped from its findings instead.
+
 Two rules apply to every answer:
 
 - **Numbers must come from the cited reads.** In a sentence cited only to reads with recorded output (table reads, sandbox runs, TotalSegmentator), every number must be one those reads returned, allowing for rounding. "AFP rose from 8.2 to 27.3" passes only if the read returned both values. The model is not allowed to do arithmetic in its head and present the result as data.
 - **Markers go where the claim is.** They cannot be bunched at the end of the answer.
+
+## Quotes that do not say what the sentence says
+
+A quote can be a real passage and still not support its sentence: "Treatment completed" is in the note, and it does not back "A recurrence was found". So the harness model judges each quoted citation, in one batched call per reply, against the sentence that cites it, with the words around the quote for context. A sentence it finds unsupported is refused like any other failed citation. One it finds partly supported passes, and the verdict is kept on the citation as `support`. If the judge cannot be reached, only the deterministic checks apply. `HARNESS_SUPPORT_CHECK=off` turns it off.
+
+## When the router cannot write a checked answer
+
+The router's answer is sent back until it passes, up to seven times. If it never does, and subagents returned checked findings, the page shows those findings as the agents wrote them, under a line that says so, instead of only an error. The audit records that run as `fallback`.
+
+## A documented death
+
+When the question is about the patient's state or the case as a whole (current status, alive, outcome, last follow-up, a summary, the course), the notes ledger documents that the patient has died, and a cited answer does not mention it, the server reads that passage itself and adds a sentence citing it, so no such answer implies the patient is alive. The citation says it was read by the server. A question about one value, a dose or a series is answered as asked.
 
 ## Sources that disagree
 

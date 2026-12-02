@@ -1001,16 +1001,6 @@ header::after {
     color: var(--success);
 }
 
-.pinned-card-conflict {
-    padding: 3px 0;
-    font-family: var(--mono);
-    font-size: 9px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--critical);
-}
-
 /* ─── Text Selection Pin Button ────────────────────────────── */
 .text-select-pin {
     position: fixed;
@@ -1205,6 +1195,18 @@ main {
     border: 1px solid var(--border);
     color: var(--text-primary);
     box-shadow: 0 1px 4px rgba(26, 22, 18, 0.05);
+}
+
+/* An answer that read nothing from the case: said under it, in the same voice
+   as the other metadata, so it is not mistaken for a grounded answer. */
+.message-uncited {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--border);
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    color: var(--warning);
 }
 
 /* ─── Message Content (Markdown) ───────────────────────────── */
@@ -1631,17 +1633,6 @@ main {
     display: none;
 }
 
-.card-conflict {
-    padding: 5px 12px 7px;
-    font-family: var(--mono);
-    font-size: 9px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--critical);
-    border-top: 1px solid rgba(176, 58, 42, 0.15);
-}
-
 .card-content:has(.card-evidence) {
     height: auto;
     max-height: 220px;
@@ -1914,16 +1905,7 @@ main {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 14px 20px 10px;
-    background: var(--accent-soft);
-    flex-shrink: 0;
-}
-
-.modal-toolbar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 0 20px 10px;
+    padding: 12px 20px;
     background: var(--accent-soft);
     border-bottom: 1px solid var(--accent-mid);
     flex-shrink: 0;
@@ -2117,62 +2099,6 @@ main {
     letter-spacing: 0.06em;
     color: var(--text-secondary);
     opacity: 0.7;
-}
-
-/* ─── Log Entries ───────────────────────────────────────────── */
-.log-entry {
-    border-left: 2px solid;
-    padding: 10px 14px;
-    background: rgba(26, 22, 18, 0.02);
-    border-radius: var(--radius-sm);
-}
-
-.log-entry.tool_call {
-    border-color: var(--accent);
-}
-
-.log-entry.tool_result {
-    border-color: var(--data-blue);
-}
-
-.log-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 6px;
-    padding-bottom: 5px;
-    border-bottom: 1px solid var(--border);
-}
-
-.log-title {
-    font-family: var(--mono);
-    font-size: 10px;
-    font-weight: 500;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-}
-
-.log-entry.tool_call .log-title {
-    color: var(--accent);
-}
-
-.log-entry.tool_result .log-title {
-    color: var(--data-blue);
-}
-
-.log-timestamp {
-    font-family: var(--mono);
-    font-size: 10px;
-    color: var(--text-dim);
-}
-
-.log-message {
-    font-family: var(--mono);
-    font-size: 11px;
-    line-height: 1.6;
-    color: var(--text-secondary);
-    white-space: pre-wrap;
-    word-wrap: break-word;
 }
 
 /* ─── Input Area ────────────────────────────────────────────── */
@@ -2379,81 +2305,7 @@ main {
 }
 
 
-/* ─── Agent Info Panel ─────────────────────────────────────── */
-.agent-info-tooltip-body {
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-}
-
-.agent-info-tooltip-row {
-    display: grid;
-    grid-template-columns: 72px 1fr;
-    gap: 0 10px;
-    padding: 6px 0;
-    border-bottom: 1px solid var(--border);
-}
-
-.agent-info-tooltip-row:last-of-type {
-    border-bottom: none;
-}
-
-.agent-info-tooltip-label {
-    font-family: var(--mono);
-    font-size: 9px;
-    font-weight: 500;
-    text-transform: uppercase;
-    letter-spacing: 0.14em;
-    color: var(--text-secondary);
-    opacity: 0.7;
-    padding-top: 2px;
-    line-height: 1.5;
-}
-
-.agent-info-tooltip-value {
-    font-family: var(--mono);
-    font-size: 11.5px;
-    color: var(--text-secondary);
-    line-height: 1.55;
-}
-
-.agent-model-link {
-    color: var(--text-secondary);
-    text-decoration: none;
-    transition: color 0.12s;
-}
-
-.agent-model-link:hover {
-    color: var(--accent);
-    text-decoration: underline;
-    text-underline-offset: 2px;
-}
-
-.agent-info-tooltip-disclaimer {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 9px 14px 10px;
-    background: var(--accent-soft);
-    border-top: 1px solid var(--accent-mid);
-    font-family: var(--serif);
-    font-style: italic;
-    font-size: 11.5px;
-    color: var(--text-secondary);
-    line-height: 1.55;
-}
-
-.agent-info-tooltip-disclaimer::before {
-    content: '⚕';
-    font-style: normal;
-    font-size: 14px;
-    color: var(--accent);
-    opacity: 0.55;
-    flex-shrink: 0;
-}
-
-/* ─── Modal Provenance ─────────────────────────────────────── */
+/* ─── Modal Footer ─────────────────────────────────────────── */
 .modal-footer {
     display: flex;
     flex-direction: row;
@@ -2713,373 +2565,6 @@ main {
     object-fit: contain;
     border-radius: var(--radius);
     box-shadow: 0 20px 80px rgba(0, 0, 0, 0.4);
-}
-
-/* ─── Modal Tab Toggle ────────────────────────────────────── */
-.modal-tab-toggle {
-    display: flex;
-    gap: 16px;
-}
-
-.modal-tab {
-    font-family: var(--mono);
-    font-size: 10px;
-    font-weight: 500;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    padding: 4px 0;
-    border: none;
-    border-bottom: 2px solid transparent;
-    background: transparent;
-    color: var(--text-dim);
-    cursor: pointer;
-    transition: color 0.15s ease, border-color 0.15s ease;
-    line-height: 1.4;
-}
-
-.modal-tab:hover {
-    color: var(--text-secondary);
-}
-
-.modal-tab.active {
-    color: var(--accent);
-    border-bottom-color: var(--accent);
-}
-
-.modal-tab.tab-has-conflict::after {
-    content: '\26A0';
-    color: var(--critical);
-    font-size: 14px;
-    margin-left: 5px;
-    vertical-align: -1px;
-}
-
-/* ─── Modal Flip State ────────────────────────────────────── */
-.citation-modal.flipped .modal-body,
-.citation-modal.flipped .modal-summary,
-.citation-modal.flipped .modal-annotations,
-.citation-modal.flipped .modal-footer {
-    display: none;
-}
-
-.modal-provenance-panel {
-    display: none;
-    flex-direction: column;
-    overflow-y: auto;
-    padding: 24px 28px;
-    background: var(--bg-surface);
-    flex: 1;
-    min-height: 0;
-}
-
-.citation-modal.flipped .modal-provenance-panel {
-    display: flex;
-}
-
-/* ─── Agent View State ───────────────────────────────────── */
-.citation-modal.agent-view .modal-body,
-.citation-modal.agent-view .modal-summary,
-.citation-modal.agent-view .modal-annotations,
-.citation-modal.agent-view .modal-footer {
-    display: none;
-}
-
-.modal-agent-panel {
-    display: none;
-    flex-direction: column;
-    overflow-y: auto;
-    padding: 24px 28px;
-    background: var(--bg-surface);
-    flex: 1;
-    min-height: 0;
-}
-
-.citation-modal.agent-view .modal-agent-panel {
-    display: flex;
-}
-
-/* ─── Provenance Pipeline ─────────────────────────────────── */
-.prov-description {
-    font-family: var(--serif);
-    font-size: 12px;
-    color: var(--text-secondary);
-    line-height: 1.5;
-    margin-bottom: 12px;
-}
-
-.prov-pipeline {
-    display: flex;
-    flex-direction: column;
-    gap: 0;
-    position: relative;
-    padding-left: 20px;
-}
-
-/* Vertical connecting line */
-.prov-pipeline::before {
-    content: '';
-    position: absolute;
-    left: 4px;
-    top: 10px;
-    bottom: 10px;
-    width: 1.5px;
-    background: var(--border-warm);
-}
-
-.prov-step {
-    position: relative;
-    padding: 8px 0 14px 0;
-}
-
-/* Node circle */
-.prov-step::before {
-    content: '';
-    position: absolute;
-    left: -20px;
-    top: 11px;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--accent);
-    border: 2px solid var(--bg-surface);
-    box-shadow: 0 0 0 1.5px var(--accent-mid);
-}
-
-.prov-step-label {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    font-family: var(--mono);
-    font-size: 10px;
-    font-weight: 500;
-    text-transform: uppercase;
-    letter-spacing: 0.14em;
-    color: var(--text-secondary);
-    margin-bottom: 3px;
-}
-
-.prov-step-time {
-    font-family: var(--mono);
-    font-size: 9px;
-    color: var(--text-secondary);
-    opacity: 0.7;
-    letter-spacing: 0.04em;
-    margin-left: auto;
-    text-transform: none;
-    white-space: nowrap;
-}
-
-.prov-step-desc {
-    font-family: var(--serif);
-    font-size: 13px;
-    line-height: 1.5;
-    color: var(--text-secondary);
-}
-
-/* ─── Knowledge Bus Separator ─────────────────────────────── */
-.prov-separator {
-    position: relative;
-    margin: 6px 0 6px -20px;
-    padding-left: 20px;
-    border-top: 1.5px dashed var(--border-warm);
-    height: 0;
-}
-
-/* ─── Knowledge Bus Node ──────────────────────────────────── */
-.prov-bus {
-    position: relative;
-    padding: 8px 0 14px 0;
-}
-
-.prov-bus::before {
-    content: '';
-    position: absolute;
-    left: -20px;
-    top: 11px;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--data-blue);
-    border: 2px solid var(--bg-surface);
-    box-shadow: 0 0 0 1.5px var(--data-blue-soft);
-}
-
-.prov-bus-label {
-    font-family: var(--mono);
-    font-size: 10px;
-    font-weight: 500;
-    text-transform: uppercase;
-    letter-spacing: 0.14em;
-    color: var(--data-blue);
-    margin-bottom: 6px;
-}
-
-.prov-bus-group {
-    margin-bottom: 8px;
-}
-
-.prov-bus-group-label {
-    font-family: var(--mono);
-    font-size: 9px;
-    font-weight: 500;
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
-    margin-bottom: 4px;
-}
-
-.prov-bus-group-label.supported {
-    color: var(--success);
-}
-
-.prov-bus-group-label.contradicted {
-    color: var(--critical);
-}
-
-.prov-bus-entry {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 4px 6px;
-    padding: 3px 0 3px 12px;
-    position: relative;
-}
-
-.prov-bus-entry .citation {
-    vertical-align: middle;
-}
-
-.prov-bus-entry .citation-date {
-    vertical-align: middle;
-}
-
-/* Tree branch lines */
-.prov-bus-entry::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 50%;
-    width: 8px;
-    border-left: 1px solid var(--border-warm);
-    border-bottom: 1px solid var(--border-warm);
-    border-bottom-left-radius: 3px;
-}
-
-.prov-bus-entry:last-child::before {
-    bottom: 50%;
-}
-
-.prov-bus-icon {
-    font-size: 11px;
-    flex-shrink: 0;
-    line-height: 1;
-}
-
-.prov-bus-icon.supported {
-    color: var(--success);
-}
-
-.prov-bus-icon.contradicted {
-    color: var(--critical);
-}
-
-.prov-bus-agent {
-    font-family: var(--mono);
-    font-size: 11px;
-    font-weight: 500;
-    color: var(--text-secondary);
-    white-space: nowrap;
-}
-
-.prov-bus-finding {
-    font-family: var(--serif);
-    font-size: 12px;
-    color: var(--text-secondary);
-}
-
-.prov-bus-reason {
-    width: 100%;
-    padding-left: 17px;
-    font-family: var(--serif);
-    font-size: 11px;
-    font-style: italic;
-    color: var(--text-secondary);
-    opacity: 0.7;
-}
-
-.prov-bus-empty {
-    font-family: var(--mono);
-    font-size: 10px;
-    color: var(--text-dim);
-    opacity: 0.5;
-    letter-spacing: 0.04em;
-    padding: 4px 0;
-}
-
-.prov-bus-loading {
-    font-family: var(--mono);
-    font-size: 10px;
-    color: var(--text-secondary);
-    letter-spacing: 0.04em;
-    padding: 4px 0;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-}
-
-.prov-bus-spinner {
-    width: 10px;
-    height: 10px;
-    border: 1.5px solid var(--border-warm);
-    border-top-color: var(--text-secondary);
-    border-radius: 50%;
-    animation: prov-spin 0.8s linear infinite;
-}
-
-@keyframes prov-spin {
-    to { transform: rotate(360deg); }
-}
-
-/* ─── Citation Generated Node ─────────────────────────────── */
-.prov-citation {
-    position: relative;
-    padding: 8px 0 4px 0;
-}
-
-.prov-citation::before {
-    content: '';
-    position: absolute;
-    left: -20px;
-    top: 11px;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--accent);
-    border: 2px solid var(--bg-surface);
-    box-shadow: 0 0 0 1.5px var(--accent-mid);
-}
-
-.prov-citation-label {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    font-family: var(--mono);
-    font-size: 10px;
-    font-weight: 500;
-    text-transform: uppercase;
-    letter-spacing: 0.14em;
-    color: var(--text-secondary);
-    margin-bottom: 3px;
-}
-
-.prov-citation-text {
-    font-family: var(--serif);
-    font-size: 12px;
-    line-height: 1.5;
-    color: var(--text-secondary);
-    max-height: 60px;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 
 /* ── Typing indicator ─────────────────────── */
