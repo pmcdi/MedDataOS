@@ -1346,6 +1346,20 @@ def test_every_answer_schema_example_is_valid():
     assert json.loads(answer.prompt_schema())["examples"][0] == answer.EXAMPLE
 
 
+def test_every_subagent_reply_example_is_valid_and_none_cites_an_unread_file():
+    from meddataos.core.verifier import schema
+
+    examples = schema.SubagentReply.model_config["json_schema_extra"]["examples"]
+    replies = [schema.SubagentReply.model_validate(example) for example in examples]
+    shown = schema.subagent_schema()
+
+    # What it reads, what it computes, and what it lacks.
+    assert [bool(reply.citations) for reply in replies] == [True, True, False]
+    assert replies[-1].needs[0].supplier == "notes"
+    assert '"from"' in shown and "supplier" not in shown
+    assert "FileCitation" not in shown and "FileCitation" in schema.prompt_schema()
+
+
 def test_the_strict_answer_schema_uses_only_what_strict_mode_accepts():
     import meddataos.core.verifier.schema as answer
 
@@ -2192,42 +2206,60 @@ def test_a_specialist_may_abstain_or_state_a_need_without_citing():
     assert "findings" not in told
 
 
-def test_discrepancies_have_to_name_findings_the_server_holds():
+def test_a_reply_that_only_reports_gaps_needs_no_response():
     from meddataos.server import findings
 
+    reply = findings.parse_reply(
+        json.dumps(
+            {
+                "response": "",
+                "citations": [],
+                "abstentions": ["HPV status is not documented."],
+                "needs": [{"what": "AFP over time", "from": "tabular", "why": ""}],
+            }
+        )
+    )
+    cited = findings.parse_reply(
+        json.dumps(
+            {
+                "response": "The note says never smoked [cite:c1].",
+                "citations": [{"cite": "c1", "summary": "Never smoked."}],
+                "abstentions": ["Pack years."],
+            }
+        )
+    )
+
+    assert reply.body == "HPV status is not documented. AFP over time."
+    assert reply.needs == [{"what": "AFP over time", "from": "tabular"}]
+    assert reply.only_gaps
+    assert not cited.only_gaps
+    assert not findings.parse_reply("Plain text.").only_gaps
+
+
+def test_a_finding_named_only_in_a_discrepancy_brings_its_citation():
+    from meddataos.server import findings
+
+    def found(specialist: str, words: str, path: str) -> None:
+        _accept(
+            "s1",
+            specialist,
+            {
+                "response": f"{words} [cite:1].",
+                "citations": [
+                    {
+                        "id": "1",
+                        "file": path,
+                        "web_path": f"/case/{path}",
+                        "summary": words,
+                    }
+                ],
+            },
+        )
+
     with _specialist_case():
-        _accept(
-            "s1",
-            "notes",
-            {
-                "response": "The note says never smoked [cite:1].",
-                "citations": [
-                    {
-                        "id": "1",
-                        "file": "completion.txt",
-                        "web_path": "/case/completion.txt",
-                        "agent": "clinical_notes",
-                        "summary": "Never smoked.",
-                    }
-                ],
-            },
-        )
-        _accept(
-            "s1",
-            "tabular",
-            {
-                "response": "The registry row says current smoker [cite:1].",
-                "citations": [
-                    {
-                        "id": "1",
-                        "file": "labs.csv",
-                        "web_path": "/case/labs.csv",
-                        "summary": "Smoking Status is Current.",
-                    }
-                ],
-            },
-        )
-        text = findings.splice(
+        found("notes", "Never smoked", "completion.txt")
+        found("tabular", "Current smoker", "labs.csv")
+        spliced = findings.splice(
             "s1",
             json.dumps(
                 {
@@ -2236,33 +2268,33 @@ def test_discrepancies_have_to_name_findings_the_server_holds():
                     "discrepancies": [
                         {
                             "attribute": "social_history.smoking",
-                            "rationale": "The registry row and the note disagree.",
                             "values": [
-                                {"value": "Never smoked", "finding": "notes.1"},
-                                {"value": "Current", "finding": "tabular.1"},
+                                {"value": "Never smoked", "cite": "notes.1"},
+                                {"value": "Current", "cite": "tabular.1"},
                             ],
-                            "preferred": "tabular.1",
-                        },
-                        {
-                            "attribute": "tumor.size_cm",
-                            "values": [
-                                {"value": "3.2", "finding": "notes.1"},
-                                {"value": "9.9", "finding": "imaging.4"},
-                            ],
-                        },
+                        }
                     ],
                 }
             ),
         )
-        answer = json.loads(findings.keep_discrepancies("s1", text))
+        answer = json.loads(findings.finish_discrepancies(spliced))
 
-    (kept,) = answer["discrepancies"]
-    assert kept["attribute"] == "social_history.smoking"
-    assert kept["preferred"] == "tabular.1"
-    assert [value["specialist"] for value in kept["values"]] == ["notes", "tabular"]
-    assert kept["values"][1]["file"] == "labs.csv"
-    # The table finding was not cited in the prose, so its citation is added for the page.
     assert [item["id"] for item in answer["citations"]] == ["notes.1", "tabular.1"]
+    (shown,) = answer["discrepancies"]
+    assert [value["file"] for value in shown["values"]] == [
+        "completion.txt",
+        "labs.csv",
+    ]
+    assert [value["by"] for value in shown["values"]] == ["notes", "tabular"]
+
+
+def test_an_answer_whose_sources_agree_has_no_discrepancies():
+    from meddataos.server import findings
+
+    text = json.dumps({"response": "A [cite:c1].", "citations": [], "discrepancies": None})
+
+    assert "discrepancies" not in findings.finish_discrepancies(text)
+    assert findings.finish_discrepancies("Plain text.") == "Plain text."
 
 
 def test_a_citation_that_names_no_agent_gets_the_one_for_its_file():

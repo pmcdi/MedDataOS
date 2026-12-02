@@ -66,6 +66,27 @@ The system message includes the JSON schema of `CitedAnswer`, with its descripti
 
 Put `[cite:token]` right after the words that call supports. A sentence may cite several calls, but the markers cannot sit side by side or be grouped at the end of the answer. `cite` is the token on the `describe` or `fetch` result, and the marker uses that same token. The server fills in `id`, `file`, `web_path`, and the command before the page sees the reply. The summary is two or three sentences of what that call shows: the finding, the date, and the measurement, so a reviewer can check the card without opening the file. A DICOM metadata citation may include `fields`, the metadata keys that support the claim. The values stay on the server. A `derived` citation's `method` is one or two sentences of how the value was obtained (input call, ROI or series, resampling or model, and the arithmetic or prediction step), readable without opening code. Read a note with `fetch` `view=text`. A citation of that call must include `evidence` with `quote`, a contiguous passage copied from the `text` that fetch returned. Several claims from one fetch are several evidence items on that one citation, each with its own `quote` from that same text, and the same `[cite:token]` goes after each of those claims. The server finds each passage, sets `start` and `end`, and fills `span_url`. It refuses a quote that is not in the note, and it refuses a quote that is the whole note. When notes disagree, the citation also sends `conflicts`. An agent that did not call those tools cites `web_path` instead, with an `id` such as `1`, and that path must be a file in the open case. It may send `span_url` itself.
 
+### Sources that disagree
+
+An answer may carry `discrepancies`, for citations that give different values for one thing. The router sends them when its sources differ; two notes that disagree go in a note citation's `conflicts` instead.
+
+```json
+"discrepancies": [
+  {
+    "attribute": "tumor.size_cm",
+    "severity": "high",
+    "rationale": "The pathology report outranks the registry row.",
+    "preferred": "notes.1",
+    "values": [
+      {"value": "3.2", "unit": "cm", "cite": "notes.1"},
+      {"value": "3.87", "unit": "cm", "cite": "c4"}
+    ]
+  }
+]
+```
+
+`cite` is a cite token or a finding id. The server refuses an entry whose values come from one citation, are the same, or name a citation the answer does not have. Every number and date in a value, and in the rationale, has to be in what its citation holds: the quotes of a note, the read of a table, the header fields of a series, or a computed result. So a difference worked out by hand is refused, and so is a number from a slice a model looked at. Words are not checked. The server adds the file each value is from and which values are on one side.
+
 A refused answer is appended to the conversation, followed by a user message that starts with `The server refused that answer.`, states the problem, repeats the rule and the example, and lists the opened `web_path` values. The server does this at most six times after the original answer. The next failure is shown on the page as `The agent could not produce an answer with valid citations. Last problem: …`.
 
 Anything other than a chat completion (`choices[0].message` as an object), a connection error, or a timeout is shown as `The agent failed: …`.

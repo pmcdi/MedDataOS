@@ -36,6 +36,8 @@ from email.utils import parsedate_to_datetime
 from typing import Any, Protocol
 
 OPENAI_DEFAULT_URL = "https://api.openai.com/v1"
+# The values HARNESS_MODEL_API, and an agent's model_api, may take.
+MODEL_APIS = ("chat", "responses")
 DEFAULT_RETRIES = 4
 # Statuses that say "not now", not "not this request".
 RETRY_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
@@ -169,7 +171,8 @@ def client_from_settings(settings: ModelSettings) -> ModelClient:
         )
 
     raise ValueError(
-        f"Unknown HARNESS_MODEL_API={settings.api!r}; expected chat or responses"
+        f"Unknown HARNESS_MODEL_API={settings.api!r}; "
+        f"expected {' or '.join(MODEL_APIS)}"
     )
 
 

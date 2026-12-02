@@ -305,11 +305,13 @@ const MedEvidence = (() => {
                 (sides[value.side || 0] = sides[value.side || 0] || []).push(value);
             });
             const sideHTML = Object.values(sides).map(values => `<div class="disc-side">${values.map(value => {
-                const citation = byId[value.finding];
-                const preferred = item.preferred === value.finding ? ' disc-preferred' : '';
+                // Chats saved before a disagreement could name a read say "finding".
+                const cite = value.cite || value.finding;
+                const citation = byId[cite];
+                const preferred = item.preferred === cite ? ' disc-preferred' : '';
                 const source = [value.file, value.date].filter(Boolean).join(' · ');
                 return `<span class="disc-value${preferred}"><span class="disc-text">${esc(value.value)}${value.unit ? ' ' + esc(value.unit) : ''}</span>`
-                    + (citation && badge ? badge(citation, value.finding) : '')
+                    + (citation && badge ? badge(citation, cite) : '')
                     + `<span class="disc-source">${esc(source)}</span>`
                     + (preferred ? '<span class="disc-pref-note">preferred</span>' : '')
                     + `</span>`;

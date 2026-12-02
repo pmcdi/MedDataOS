@@ -8,6 +8,8 @@ When the model calls `describe` or `fetch`, the server records what came back an
 
 Only reads count. A file the model never opened cannot be cited, and if it opened no file at all, it must answer in plain text without citations.
 
+A subagent is held to more. It cites the reads of its own run, and every claim must be cited, unless its answer is from reference pages alone. When it cites nothing, the router is shown what its files do not say and what it lacks, and not its prose: the router could only repeat that without a citation.
+
 ## What gets checked
 
 | Source | The claim must | The page shows |
@@ -21,6 +23,10 @@ Two rules apply to every answer:
 
 - **Numbers must come from the cited reads.** In a sentence cited only to reads with recorded output (table reads, sandbox runs, TotalSegmentator), every number must be one those reads returned, allowing for rounding. "AFP rose from 8.2 to 27.3" passes only if the read returned both values. The model is not allowed to do arithmetic in its head and present the result as data.
 - **Markers go where the claim is.** They cannot be bunched at the end of the answer.
+
+## Sources that disagree
+
+When two sources give different values for one thing, the answer says so and lists it, and the page draws the values side by side with a badge for each source and a mark on the preferred one. Each value is held to what its source gave, as in the answer's sentences. The exact form is in [Answer format](../reference/answer-format.md#sources-that-disagree).
 
 ## Derived values
 

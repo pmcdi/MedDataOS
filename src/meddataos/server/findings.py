@@ -19,7 +19,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from meddataos.core.verifier import Answer, Contract, schema
+from meddataos.core.verifier import Answer, Contract, discrepancies, schema
 from meddataos.core.verifier.paths import path_key
 from meddataos.server.case import case
 from meddataos.server.state import log, short_session, state
@@ -30,6 +30,9 @@ _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 MAX_ITEMS = 24
 MAX_TEXT = 600
 MAX_SUMMARY = 300
+
+# What the router is shown in place of prose that no read backs.
+NOTHING_CITED = "Nothing was cited. See abstentions and needs."
 
 _FACT_FIELDS = (
     "key",
@@ -51,6 +54,11 @@ class Reply:
     abstentions: list[str] = field(default_factory=list)
     needs: list[dict] = field(default_factory=list)
     facts: list[dict] = field(default_factory=list)
+
+    @property
+    def only_gaps(self) -> bool:
+        """Whether it cites nothing and says what is missing instead."""
+        return _cited(self.body) is None and bool(self.abstentions or self.needs)
 
 
 @dataclass
@@ -98,6 +106,11 @@ def parse_reply(text: str) -> Reply:
         )
     elif parsed["response"].strip():
         reply.body = parsed["response"].strip()
+    elif reply.abstentions or reply.needs:
+        # Nothing to say beyond the gaps. Judged as those: the raw JSON would be
+        # refused as an answer that is not in plain text.
+        gaps = [*reply.abstentions, *(need["what"] for need in reply.needs)]
+        reply.body = " ".join(f"{gap.rstrip('.')}." for gap in gaps)
 
     return reply
 
@@ -112,7 +125,10 @@ def _strings(value: object) -> list[str]:
 
 
 def _needs(value: object) -> list[dict]:
-    """What a specialist lacks, as ``{what, why, options}`` with only ``what`` sure."""
+    """What a specialist lacks: ``{what, why, from, options}``, only ``what`` sure.
+
+    ``from`` is the agent it says can supply it.
+    """
     found: list[dict] = []
 
     for item in value if isinstance(value, list) else []:
@@ -125,8 +141,9 @@ def _needs(value: object) -> list[dict]:
 
         need: dict = {"what": item["what"].strip()[:MAX_TEXT]}
 
-        if isinstance(item.get("why"), str) and item["why"].strip():
-            need["why"] = item["why"].strip()[:MAX_TEXT]
+        for name in ("why", "from"):
+            if isinstance(item.get(name), str) and item[name].strip():
+                need[name] = item[name].strip()[:MAX_TEXT]
 
         options = _strings(item.get("options"))
 
@@ -171,19 +188,37 @@ def known(session_id: str) -> frozenset[str]:
     return frozenset(state.findings.get(session_id) or {})
 
 
+def cites(text: str) -> bool:
+    """Whether a reply is the citation JSON."""
+    return _cited(text) is not None
+
+
 def accept(
-    session_id: str, specialist: str, reply: Reply, text: str, verdict: Answer
+    session_id: str,
+    specialist: str,
+    reply: Reply,
+    text: str,
+    verdict: Answer,
+    *,
+    background: bool = False,
 ) -> dict:
     """Keep each usable citation as a finding and return what the router is told.
 
     ``text`` passed the citation check as ``verdict``. The returned ``result`` is
-    that reply with its markers renamed to finding ids.
+    that reply with its markers renamed to finding ids. ``background`` says the
+    reply is about reference material, which has no citation to keep.
     """
     result: dict = {"status": "ok", "name": f"consult_{specialist}", "result": text}
     parsed = _cited(text)
 
     if parsed is not None and session_id in state.pending:
         _keep(session_id, specialist, reply, parsed, verdict, result)
+    elif parsed is None and background:
+        result["background"] = True
+    elif parsed is None:
+        # What it lists as missing is passed on. Prose about the patient is not,
+        # since the router could only repeat it without a citation.
+        result["result"] = NOTHING_CITED
 
     if reply.abstentions:
         result["abstentions"] = reply.abstentions
@@ -395,7 +430,9 @@ def splice(session_id: str, text: str) -> str:
             item.pop("basis", None)
             forged = True
 
-    used = [name for name in dict.fromkeys(MARKER.findall(response)) if name in store]
+    # A finding named only in a disagreement needs its citation too.
+    named = [*MARKER.findall(response), *_disputed(parsed)]
+    used = [name for name in dict.fromkeys(named) if name in store]
 
     if not used:
         return json.dumps(parsed, ensure_ascii=False) if forged else text
@@ -414,6 +451,21 @@ def splice(session_id: str, text: str) -> str:
     return json.dumps(merged, ensure_ascii=False)
 
 
+def _disputed(parsed: dict | None) -> list[str]:
+    """The citations a reply's disagreements name, before anything is checked."""
+    items = parsed.get("discrepancies") if parsed is not None else None
+    found: list[str] = []
+
+    for item in items if isinstance(items, list) else []:
+        values = item.get("values") if isinstance(item, dict) else None
+
+        for value in values if isinstance(values, list) else []:
+            if isinstance(value, dict) and isinstance(value.get("cite"), str):
+                found.append(value["cite"])
+
+    return found
+
+
 def _response_object(text: str) -> dict | None:
     try:
         parsed = json.loads(text)
@@ -426,70 +478,23 @@ def _response_object(text: str) -> dict | None:
     return None
 
 
-def keep_discrepancies(session_id: str, text: str) -> str:
-    """Keep the disagreements between sources that name findings of this question.
+def finish_discrepancies(text: str) -> str:
+    """The delivered answer with its disagreements as the page draws them.
 
-    A router may send ``discrepancies``: the values different findings give for
-    one attribute. Each value has to name a finding the server holds. The server
-    adds where each value came from, and makes sure that finding's citation is in
-    the answer so the page can open it.
+    They were checked with the answer (``core.verifier.discrepancies``). The server
+    adds the file each value is from and the sides the values fall into.
     """
     parsed = _response_object(text)
 
     if parsed is None or "discrepancies" not in parsed:
         return text
 
-    store = state.findings.get(session_id) or {}
     citations = parsed.get("citations")
-    kept: list[dict] = []
+    shown = discrepancies.finished(
+        parsed.pop("discrepancies"), citations if isinstance(citations, list) else []
+    )
 
-    for item in parsed.pop("discrepancies") or []:
-        if not isinstance(item, dict) or not isinstance(item.get("attribute"), str):
-            continue
-
-        values = []
-
-        for value in item.get("values") or []:
-            finding = (
-                store.get(value.get("finding")) if isinstance(value, dict) else None
-            )
-
-            if finding is None or value.get("value") is None:
-                continue
-
-            entry = {
-                name: value[name]
-                for name in ("value", "unit", "date", "finding", "side")
-                if value.get(name) is not None
-            }
-            entry["specialist"] = finding.specialist
-            entry["agent"] = finding.citation.get("agent")
-            entry["file"] = finding.citation.get("file")
-            values.append(entry)
-
-        if len({value["finding"] for value in values}) < 2:
-            continue
-
-        entry = {"attribute": item["attribute"].strip(), "values": values}
-
-        for name in ("kind", "severity", "rationale"):
-            if isinstance(item.get(name), str) and item[name].strip():
-                entry[name] = item[name].strip()[:MAX_TEXT]
-
-        if item.get("preferred") in store:
-            entry["preferred"] = item["preferred"]
-
-        kept.append(entry)
-
-    if kept and isinstance(citations, list):
-        present = {c.get("id") for c in citations if isinstance(c, dict)}
-
-        for entry in kept:
-            for value in entry["values"]:
-                if value["finding"] not in present:
-                    citations.append(copy.deepcopy(store[value["finding"]].citation))
-                    present.add(value["finding"])
-
-        parsed["discrepancies"] = kept
+    if shown:
+        parsed["discrepancies"] = shown
 
     return json.dumps(parsed, ensure_ascii=False)

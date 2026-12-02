@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 
-from meddataos.core.datactrl.tools import TOOL_DEFINITIONS
+import pytest
 from meddataos.harness.agents import Agent
 from meddataos.harness.mcp import McpHub
 from meddataos.harness.references import Site
 from meddataos.harness.sandbox import SandboxSettings
-from meddataos.harness.skills import SKILLS_DIR, catalog, load_skills, parse_skill
+from meddataos.harness.skills import catalog, load_skills, parse_skill
 from meddataos.harness.tools import HarnessTools
 
 SKILL_TEXT = """---
@@ -118,6 +119,113 @@ Read the series.
         "skills/dicom/SKILL.md has tools:, which grants nothing; "
         "grants belong in agents/<name>.md and the skill's needs in requires:"
     ]
+
+
+def skill_file(folder: Path, text: str, name: str = "tabular") -> Path:
+    (folder / name).mkdir(parents=True)
+    (folder / name / "SKILL.md").write_text(text)
+    return folder
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "problem"),
+    [
+        ("requires:", "require:", "unknown key require (did you mean requires?)"),
+        ("name: tabular", "name: lab-tables", "the folder is 'tabular'"),
+        ("description: Lab tables and scores\n", "", "no description"),
+        ("# Tables\n\nNever do arithmetic.\n", "", "no body"),
+        ("describe, fetch", "describe, fetchh", "requires unknown tool fetchh"),
+        ("describe, fetch", "describe, fetch, fetch", "lists fetch twice"),
+        (
+            "requires: describe, fetch",
+            "requires: fetch\nuses: describ",
+            "uses unknown tool describ",
+        ),
+        (
+            "requires: describe, fetch",
+            "requires: describe\nrequires: fetch",
+            "requires appears twice",
+        ),
+    ],
+)
+def test_a_skill_that_could_not_work_stops_startup(tmp_path, before, after, problem):
+    folder = skill_file(tmp_path, SKILL_TEXT.replace(before, after))
+
+    with pytest.raises(SystemExit) as caught:
+        load_skills(folder)
+
+    assert problem in str(caught.value)
+    assert "tabular/SKILL.md" in str(caught.value)
+
+
+def test_a_skill_name_follows_the_portable_format(tmp_path):
+    text = SKILL_TEXT.replace("name: tabular", "name: Lab_Tables")
+
+    with pytest.raises(SystemExit, match="lowercase words joined by hyphens"):
+        load_skills(skill_file(tmp_path, text, "Lab_Tables"))
+
+
+def test_keys_of_the_portable_format_are_allowed(tmp_path):
+    text = SKILL_TEXT.replace(
+        "requires:",
+        "license: MIT\nmetadata:\n  reviewed-by: a clinician\nrequires:",
+    )
+
+    assert load_skills(skill_file(tmp_path, text))["tabular"].requires == [
+        "describe",
+        "fetch",
+    ]
+
+
+def test_a_skill_says_which_tools_it_is_missing():
+    skill = parse_skill(
+        SKILL_TEXT.replace("describe, fetch", "fetch, exec, mcp__seg__*"), "tabular"
+    )
+
+    assert skill.gaps(["fetch"]) == ["exec", "mcp__seg__*"]
+    # Any one tool of the server serves the pattern.
+    assert skill.gaps(["fetch", "exec", "mcp__seg__run"]) == []
+
+
+def test_the_router_is_offered_only_the_skills_it_can_follow(tmp_path):
+    skill_file(tmp_path, SKILL_TEXT)
+    skill_file(
+        tmp_path,
+        """---
+name: segmentation
+description: Segment anatomy
+requires: fetch, mcp__seg__*
+---
+Segment it.
+""",
+        "segmentation",
+    )
+    tools = HarnessTools(
+        skills_dir=tmp_path,
+        references=StubReferences(),
+        mcp=McpHub([], trust_store=tmp_path / "trust.json"),
+    )
+    load_skill = tools.own_definitions()[-1]["function"]
+
+    assert list(tools.skills) == ["segmentation", "tabular"]
+    assert list(tools.router_skills()) == ["tabular"]
+    assert load_skill["parameters"]["properties"]["name"]["enum"] == ["tabular"]
+    assert "segmentation" not in tools.prompt()
+
+
+def test_what_is_offered_and_why_the_rest_is_not(tmp_path):
+    tools = _dicom_tools(tmp_path, SKILL_TEXT.replace("tabular", "dicom"))
+    tools.mcp.tools["mcp__seg__run"] = SimpleNamespace(
+        name="mcp__seg__run", server=SimpleNamespace(router=False)
+    )
+    available = tools.availability()
+
+    assert available.has("fetch") and available.has("reference_read")
+    assert available.has("mcp__seg__run") and available.has("mcp__seg__*")
+    assert not available.has("exec")
+    assert available.reason("exec") == "the sandbox is off"
+    assert available.reason("ledger_query") == "there is no notes ledger"
+    assert available.reason("mcp__totalseg__*") == "totalseg is not connected"
 
 
 def test_the_catalog_lists_names_and_when_to_load_them(tmp_path):
@@ -271,17 +379,3 @@ def test_load_skill_is_offered_only_when_there_are_skills(tmp_path):
     assert (
         "radiologyassistant" in with_skills.definitions()[0]["function"]["description"]
     )
-
-
-def test_the_shipped_skills_name_only_tools_that_exist():
-    known = {tool["function"]["name"] for tool in TOOL_DEFINITIONS}
-    known |= {"reference_search", "reference_read", "load_skill", "exec", "view_image"}
-    known |= {"ledger_query", "notes_timeline", "notes_conflicts"}
-    skills = load_skills(SKILLS_DIR)
-
-    assert "dicom" in skills
-    assert skills["dicom"].uses == ["mcp__totalseg__*", "mcp__mira-neck__*"]
-
-    for skill in skills.values():
-        assert skill.description, skill.name
-        assert set(skill.requires) <= known, (skill.name, set(skill.requires) - known)

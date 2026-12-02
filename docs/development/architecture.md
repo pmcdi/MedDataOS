@@ -15,6 +15,7 @@ src/meddataos/
       contract.py          the citation rule and its checks
       answer.py            one reply, judged against its question's reads
       schema.py            the citation JSON schema
+      discrepancies.py     sources that disagree, each value held to its citation
       paths.py             how a citation names a case file
   harness/                 capabilities plugged into the core
     tools.py               the harness's own tools, offered beside the case tools
@@ -24,8 +25,10 @@ src/meddataos/
     mcp_cli.py             pixi run mcp
     references.py          allowlisted reference sites
     outbound.py            the patient-detail screen on outbound URLs
-    skills.py              skills/<name>/SKILL.md, know-how only
-    agents.py              agents/<name>.md: prompt, skills, tool grant
+    skills.py              skills/<name>/SKILL.md: the procedure, and what it requires
+    agents.py              agents/<name>.md: role, scope, skills, tool grant; the roster
+    grants.py              tool names and patterns, and which tools are offered now
+    frontmatter.py         the key: value header both files share
     ledger.py, notes/      the notes ledger
   server/                  HTTP and sessions
     server.py, routes.py   the app and its routes
@@ -36,7 +39,7 @@ src/meddataos/
     timeline.py            the page's timeline
 scripts/evals/             the eval runner and scoring (not part of the package)
 servers/totalseg/          TotalSegmentator as an MCP server (its own pixi env)
-skills/                    one SKILL.md per domain; requires and uses list tools, grants none
+skills/                    one SKILL.md per capability; requires and uses list tools, grants none
 agents/                    one file per agent: dicom, notes, tabular
 configs/                   harness.toml (agent overrides), mcp.json (MCP servers), references.toml
 web/                       the page
@@ -71,8 +74,9 @@ web/                       the page
 | A case data format or view | `core/datactrl/adapters/` |
 | A tool the harness runs itself | `harness/tools.py`, registered in `core/registry.py` with its evidence class |
 | A model or tool from another process | An MCP server, registered with `pixi run mcp add`; its code in its own repository or image, or in `servers/<name>/` with its own pixi environment |
-| Domain instructions | `skills/<name>/SKILL.md` |
-| An agent (a subagent) | `agents/<name>.md` |
+| How one kind of work is done | `skills/<name>/SKILL.md`, listed on the agents that do it |
+| Who does it, on which files, with which tools | `agents/<name>.md` |
+| A rule for every subagent | `subagent_rules` in `server/dispatch.py`, with a check behind it |
 | A citation check | `core/verifier/contract.py` |
 | A route or page behaviour | `server/` and `web/` |
 | Eval scoring or the runner | `scripts/evals/`; questions stay in `evals/questions/` |

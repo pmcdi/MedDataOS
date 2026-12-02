@@ -91,7 +91,7 @@ Restart the server and check `/api/health`, or the startup log:
 curl -s http://127.0.0.1:8080/api/health
 ```
 
-`"dose": "connected (1 tools)"` means its tools are available, named `mcp__dose__<tool>`. The main model sees them only when the registration has `router` set. Otherwise grant them in the agent that should call them, and say when, in that skill's `SKILL.md` ([Write a skill](skills.md), [Define an agent](agents.md)).
+`"dose": "connected (1 tools)"` means its tools are available, named `mcp__dose__<tool>`. The main model sees them only when the registration has `router` set. Otherwise write a skill that requires them (`requires: fetch, mcp__dose__*`) and says when and how to use them, then list the skill and grant the tools in the agent that should call them ([Write a skill](skills.md), [Define an agent](agents.md)). While the server is not connected, that agent is told it cannot use the skill.
 
 `pixi run mcp list` shows every server, its scope, where it runs, its evidence and how far it is trusted.
 

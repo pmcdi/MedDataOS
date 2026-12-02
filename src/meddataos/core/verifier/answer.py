@@ -9,9 +9,14 @@ from __future__ import annotations
 import json
 import re
 
-from meddataos.core.verifier import schema
+from meddataos.core.verifier import discrepancies, schema
 from meddataos.core.verifier.contract import Contract
 from meddataos.core.verifier.paths import path_key
+
+# An agent's name, and so the front of its finding ids (dicom.1). Agent files are
+# held to it when they load: ids of a name it does not match could not be told
+# from ordinary markers, and a made-up one would pass.
+AGENT_NAME = r"[a-z][a-z0-9_]{0,31}"
 
 
 class Answer:
@@ -23,7 +28,7 @@ class Answer:
     """
 
     _UNSET = object()
-    _FINDING_ID = re.compile(r"([a-z][a-z0-9_]{0,31})\.\d+")
+    _FINDING_ID = re.compile(rf"({AGENT_NAME})\.\d+")
 
     # -----------------------------------------------------------------------
     # Judgment
@@ -173,7 +178,31 @@ class Answer:
             self._unknown_finding(response, own)
             or Contract.marker_problem(response)
             or Contract.sentence_numbers_problem(response, self.calls)
+            or discrepancies.problem(
+                parsed.get("discrepancies"), self._records(trusted, own, problems)
+            )
         )
+
+    def _records(
+        self, trusted: list, own: list, problems: list[str | None]
+    ) -> dict[str, list]:
+        """What each usable citation holds, by the marker that names it."""
+        records = {
+            str(item["id"]): discrepancies.record_of(item)
+            for item in trusted
+            if isinstance(item, dict) and item.get("id")
+        }
+
+        for item, unusable in zip(own, problems, strict=True):
+            if unusable or not isinstance(item, dict):
+                continue
+
+            handle = item.get("cite")
+            call = self.calls.get(handle) if isinstance(handle, str) else None
+            marker = str(handle or item.get("id"))
+            records[marker] = discrepancies.record_of(item, call)
+
+        return records
 
     def _is_finding(self, citation: object) -> bool:
         return isinstance(citation, dict) and citation.get("finding") in self.findings

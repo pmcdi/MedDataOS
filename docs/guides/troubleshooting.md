@@ -39,7 +39,11 @@ The model endpoint timed out or is not reachable. Check the endpoint and key in 
 
 ### The answer says it cannot measure something
 
-The sandbox is off, so the model can read but not compute. See [Turn on the sandbox](sandbox.md).
+The sandbox is off, so the model can read but not compute. See [Turn on the sandbox](sandbox.md). The same goes for segmentation when its MCP server is not connected. The agent's line on `spawn_subagent` and the trace say which skill could not be used, and why.
+
+### A step says "… is not granted …" or "… does not read … files"
+
+A subagent called a tool outside its grant, or opened a kind of file outside its `reads`. The call did not run, and the agent was told to report what it lacks. If the agent should be allowed to, change `tools` or `reads` in its file ([Define an agent](agents.md#scope)).
 
 ## Startup
 
@@ -62,6 +66,14 @@ The agent is allowed to use that MCP server, but this checkout has not registere
 ### "skills/…/SKILL.md has tools:, which grants nothing"
 
 A skill does not grant tools. `tools:` in `SKILL.md` is ignored. Move the grant to `agents/<name>.md`, and list what the know-how needs under `requires:`. See [Write a skill](skills.md).
+
+### "… unknown key …", "… appears twice", "no body", "no description"
+
+An agent or skill file could not work as written, and the message names the file. A key nobody reads is usually a typo (`tool:` for `tools:`, `require:` for `requires:`), and the message suggests the key it was probably meant to be. [Define an agent](agents.md#what-stops-startup) lists what is checked.
+
+### "… grants fetch but reads nothing"
+
+An agent that may call `describe` or `fetch` has to say which kinds of case file it may open. Add `reads:` with any of `note`, `structured` and `dicom`.
 
 ### "… max_steps must be at least 1"
 

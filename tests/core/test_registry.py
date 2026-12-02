@@ -60,3 +60,7 @@ def test_the_prompt_names_what_can_be_cited_among_the_offered_tools():
     )
     assert "reference_read give background, never evidence" in rule
     assert "exec" not in registry.citing_rule(["describe", "fetch"])
+    # An agent with reference tools only has nothing to cite.
+    assert registry.citing_rule(["reference_read"]).startswith(
+        "Nothing these tools return can be cited. reference_read give background"
+    )

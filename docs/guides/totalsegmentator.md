@@ -2,7 +2,7 @@
 
 [TotalSegmentator](https://github.com/wasserth/TotalSegmentator) segments 117 anatomical structures on CT: vertebrae, the spinal canal, organs, vessels, muscles. With it, the model can answer questions such as "at which vertebral level is the tumour?" or "how large is the thyroid?". It finds anatomy only, never tumours: a tumour volume comes from the case's own contours (RTSTRUCT).
 
-It runs as an MCP server in a container with no network. The DICOM agent grants it (`mcp__totalseg__*` in `agents/dicom.md`). The main model does not see it.
+It runs as an MCP server in a container with no network. The DICOM agent grants it (`mcp__totalseg__*` in `agents/dicom.md`) and carries the skill that uses it, `anatomy-segmentation`. The main model sees neither.
 
 ## What you need
 

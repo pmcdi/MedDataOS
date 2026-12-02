@@ -1,7 +1,8 @@
 """--harness with an agent that calls an MCP tool only it is granted.
 
 The fake server is registered as ``totalseg``, which the dicom agent grants and
-the router is not offered. One fake Responses endpoint plays both models.
+the router is not offered. One fake Responses endpoint plays both models. The case
+holds one tiny CT, because the dicom agent is offered only with imaging to read.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from test_harness_mcp import FAKE_SERVER, volume_answer
 from test_harness_mcp import FakeModel as RouterModel
 from test_harness_mode import output_message
 from test_server import (
-    case_folder,  # noqa: F401 - the fixture, shared with test_server
+    _write_tiny_ct,
     get,
     running_server,
     send_chat,
@@ -25,7 +26,7 @@ from test_server import (
 )
 
 TOOL = "mcp__totalseg__measure"
-SKILL_MARK = "# DICOM and radiology"
+AGENT_MARK = "# Imaging analyst"
 
 
 def function_call(name: str, arguments: dict) -> dict:
@@ -56,7 +57,7 @@ class FakeModels(RouterModel):
         if instructions.startswith("You fill in the patient card"):
             return output_message("{}")
 
-        if SKILL_MARK in instructions:
+        if AGENT_MARK in instructions:
             FakeModels.subagent.append(body)
 
             if not outputs:
@@ -83,7 +84,17 @@ class FakeModels(RouterModel):
 
 
 @pytest.fixture(scope="module")
-def answered(case_folder, tmp_path_factory):  # noqa: F811 - the imported fixture
+def imaging_case(tmp_path_factory):
+    from pydicom.uid import generate_uid
+
+    series = tmp_path_factory.mktemp("cases") / "P0042" / "ct"
+    series.mkdir(parents=True)
+    _write_tiny_ct(series / "img.dcm", generate_uid(), 1)
+    return series.parent
+
+
+@pytest.fixture(scope="module")
+def answered(imaging_case, tmp_path_factory):
     registration = tmp_path_factory.mktemp("mcp") / "mcp.json"
     registration.write_text(
         json.dumps(
@@ -103,7 +114,7 @@ def answered(case_folder, tmp_path_factory):  # noqa: F811 - the imported fixtur
 
     try:
         with running_server(
-            case_folder,
+            imaging_case,
             harness=True,
             HARNESS_MCP_USER=str(registration),
             HARNESS_LEDGER="off",
@@ -132,6 +143,39 @@ def answered(case_folder, tmp_path_factory):  # noqa: F811 - the imported fixtur
 def test_only_the_agent_was_offered_the_tool(answered):
     assert TOOL not in {tool["name"] for tool in FakeModels.router[0]["tools"]}
     assert TOOL in {tool["name"] for tool in FakeModels.subagent[0]["tools"]}
+
+
+def test_the_agent_has_the_skill_of_a_connected_server_and_is_told_what_it_lacks(
+    answered,
+):
+    prompt = FakeModels.subagent[0]["instructions"]
+
+    assert "Skill: anatomy-segmentation" in prompt
+    assert "Skill: image-measurement" not in prompt
+    assert (
+        "Skills you cannot use in this run: image-measurement (the sandbox is off); "
+        "neck-nodal-levels (mira-neck is not connected)."
+    ) in prompt
+    derived = prompt.split("This run:")[1].split("as derived values, runs of ")[1]
+    assert TOOL in derived.split(".")[0]
+
+
+def test_the_router_sees_the_skills_the_agent_has_now(answered):
+    router = FakeModels.router[0]
+    roster = next(
+        tool["description"]
+        for tool in router["tools"]
+        if tool["name"] == "spawn_subagent"
+    )
+
+    assert (
+        "Skills now: dicom-series, anatomy-segmentation, radiology-reference. "
+        "Not now: image-measurement (the sandbox is off); neck-nodal-levels "
+        "(mira-neck is not connected)."
+    ) in roster
+    # The router has no segmentation server, so the skill is not in its own list.
+    assert "anatomy-segmentation:" not in router["instructions"]
+    assert "dicom-series:" in router["instructions"]
 
 
 def test_the_agents_call_reached_the_mcp_server(answered):

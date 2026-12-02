@@ -4,7 +4,7 @@
 
 ## `[agent.<name>]`
 
-Overrides for one deployment. They win over the agent file, so a shared file never hard-codes a model.
+Overrides for one deployment. They win over the agent file, so a shared file never hard-codes a model. A key that is not in the table below stops startup.
 
 | Key | Default | What it does |
 |---|---|---|
@@ -20,7 +20,7 @@ max_steps = 32
 reasoning_effort = "high"
 ```
 
-The description, the skills and the tool grant live in the agent file. See [Define an agent](../guides/agents.md).
+The role, the skills, the tool grant and the kinds of file it reads live in the agent file. See [Define an agent](../guides/agents.md).
 
 MCP servers are not here: they are registered in their own files. See [MCP registration](mcp-registration.md). An agent grants a server's tools in its own file. `router` on the registration offers them to the main model.
 

@@ -74,6 +74,10 @@ def citing_rule(offered: list[str]) -> str:
     if derived:
         parts.append(f"and, as derived values, runs of {', '.join(derived)}")
 
+    # An agent may hold reference tools only.
+    if not case_reads and not derived:
+        parts = ["Nothing these tools return can be cited"]
+
     rule = " ".join(parts) + "."
 
     if background:

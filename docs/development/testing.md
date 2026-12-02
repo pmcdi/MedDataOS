@@ -14,7 +14,7 @@ pixi run docs-build  # build these docs, failing on a broken link
 |---|---|
 | `tests/core/` | The loop, model clients and retries, the evidence registry, the layering rules (`test_layers.py`) |
 | `tests/core/datactrl/` | Discovery, tables, notes, DICOM, provenance |
-| `tests/harness/` | Tools, skills, agents, the sandbox command, the outbound screen, MCP servers |
+| `tests/harness/` | Tools, skills, agents, the sandbox command, the outbound screen, MCP servers. `test_definitions.py` checks the shipped skills and agents: every field, view, tool and score a skill names in code style is one the tools really use, every skill is carried, and no agent holds a tool its skills do not use |
 | `tests/server/` | The server end to end: the page's routes, citations, harness mode, agents, MCP calls |
 | `tests/evals/` | Eval scoring |
 

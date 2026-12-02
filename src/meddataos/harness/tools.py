@@ -16,6 +16,7 @@ from typing import Any
 
 from meddataos.core.datactrl.tools import TOOL_DEFINITIONS
 from meddataos.harness.agents import Agent, load_skill_note
+from meddataos.harness.grants import Availability
 from meddataos.harness.ledger import LedgerNotReady, LedgerService
 from meddataos.harness.ledger import tool_definitions as ledger_tools
 from meddataos.harness.mcp import McpHub
@@ -37,6 +38,11 @@ REFERENCE_GUIDANCE = (
     "is not evidence about this patient: name the page in prose, without a "
     "[cite:] marker."
 )
+
+CASE_TOOLS = frozenset(tool["function"]["name"] for tool in TOOL_DEFINITIONS)
+# Tools that need the sandbox, and tools that need the notes ledger.
+SANDBOX_TOOLS = ("exec", "view_image")
+LEDGER_TOOLS = tuple(tool["function"]["name"] for tool in ledger_tools())
 
 
 def _definition(
@@ -124,8 +130,58 @@ class HarnessTools:
         """
         return self.own_definitions() + self.mcp.definitions_for(ROUTER)
 
+    def availability(self) -> Availability:
+        """The tools there are to call right now, by anyone granted them.
+
+        Asked for each prompt and each run: MCP servers connect and drop while
+        the server runs.
+        """
+        offered = CASE_TOOLS | {
+            tool["function"]["name"] for tool in self.own_definitions()
+        }
+        offered |= set(self.mcp.tools)
+        reasons: dict[str, str] = {}
+
+        if self.sandbox_problem is not None:
+            reasons.update(dict.fromkeys(SANDBOX_TOOLS, "the sandbox is off"))
+
+        if not self.ledger.offered:
+            reasons.update(dict.fromkeys(LEDGER_TOOLS, "there is no notes ledger"))
+
+        return Availability(frozenset(offered), reasons)
+
+    def router_skills(self) -> dict[str, Skill]:
+        """The skills the router can follow with its own tools right now.
+
+        A skill whose tools only an agent has is that agent's: the roster on
+        spawn_subagent names it there.
+        """
+        held = self._router_holds()
+        return {
+            name: skill for name, skill in self.skills.items() if not skill.gaps(held)
+        }
+
     def own_definitions(self) -> list[dict]:
         """The harness's own tools, without MCP servers."""
+        tools = self._definitions_without_skills()
+        followable = self.router_skills()
+
+        if followable:
+            tools.append(
+                _definition(
+                    "load_skill",
+                    "Load a skill's instructions by name: "
+                    + ", ".join(followable)
+                    + ".",
+                    {"name": {"type": "string", "enum": list(followable)}},
+                    ["name"],
+                )
+            )
+
+        return tools
+
+    def _definitions_without_skills(self) -> list[dict]:
+        """Every own tool but load_skill, whose list depends on the others."""
         sites = ", ".join(site.name for site in self.references.sites) or "none"
         tools = [
             _definition(
@@ -181,24 +237,12 @@ class HarnessTools:
         if self.ledger.offered:
             tools += ledger_tools()
 
-        if self.skills:
-            tools.append(
-                _definition(
-                    "load_skill",
-                    "Load a skill's instructions by name: "
-                    + ", ".join(self.skills)
-                    + ".",
-                    {"name": {"type": "string", "enum": list(self.skills)}},
-                    ["name"],
-                )
-            )
-
         return tools
 
     def prompt(self) -> str:
         """What the system prompt says about these tools."""
         return "\n".join(
-            part for part in (catalog(self.skills), REFERENCE_GUIDANCE) if part
+            part for part in (catalog(self.router_skills()), REFERENCE_GUIDANCE) if part
         )
 
     def run(
@@ -312,11 +356,7 @@ class HarnessTools:
             "instructions": skill.body,
         }
         note = load_skill_note(
-            skill,
-            self._router_holds(),
-            self.agents,
-            self.mcp.tools,
-            sandbox=self.sandbox_problem is None,
+            skill, self._router_holds(), self.agents, self.availability()
         )
 
         if note:
@@ -326,7 +366,10 @@ class HarnessTools:
         return result
 
     def _router_holds(self) -> set[str]:
-        """Tools the router can call: every case tool, plus this object's own."""
-        held = {tool["function"]["name"] for tool in TOOL_DEFINITIONS}
-        held.update(self.names)
+        """Tools the router can call to follow a skill: all but load_skill itself."""
+        held = set(CASE_TOOLS)
+        held.update(
+            tool["function"]["name"] for tool in self._definitions_without_skills()
+        )
+        held.update(self.mcp.names_for(ROUTER))
         return held

@@ -28,8 +28,8 @@ In harness mode, a volume `fetch` writes the NIfTI into the session workspace an
 | `ledger_query` | Facts from the notes, each with its note and offsets | The case has notes and the ledger is on | Navigation |
 | `notes_timeline` | Dated events from the notes | Same | Navigation |
 | `notes_conflicts` | Where notes disagree | Same | Navigation |
-| `load_skill` | A skill's instructions | A skill exists | Navigation |
-| `spawn_subagent` | Run an agent in its own context | An agent is enabled | Control |
+| `load_skill` | A skill's instructions. It lists the skills the router can follow with its own tools. | The router can follow one | Navigation |
+| `spawn_subagent` | Run an agent in its own context | An agent is enabled and the case has files it reads | Control |
 | `mcp__<server>__<tool>` | A tool from an MCP server | The server connected, and the caller was granted it (the router, when `router` is set; an agent, in its file) | The server's `evidence` |
 
 ## Evidence classes

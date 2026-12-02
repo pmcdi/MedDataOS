@@ -131,8 +131,11 @@ class Case:
     def __init__(self) -> None:
         """Expose the datactrl tools the agent may call."""
         # Specialists are consulted at the same time, and each tool call runs on
-        # a worker thread. One call at a time reads the case and takes a token.
+        # a worker thread. One call at a time reads the case.
         self._lock = threading.Lock()
+        # Tokens have their own lock. An exec or MCP run is recorded on the event
+        # loop, which must not wait for a case read to finish.
+        self._tokens = threading.Lock()
         self.tools = [self._exposed(tool) for tool in TOOL_DEFINITIONS]
         self.tool_names = [tool["function"]["name"] for tool in self.tools]
         self._takes_root = {
@@ -208,6 +211,12 @@ class Case:
             found.append((web_path(ref.get("path", "")), ref["id"]))
 
         return found
+
+    def modality_of(self, resource_id: object) -> str | None:
+        """The kind of file a resource id names, or None when it names none."""
+        ref = self._file_by_id(resource_id)
+        modality = ref.get("modality") if ref else None
+        return str(modality) if modality else None
 
     def _file_by_id(self, resource_id: object) -> dict | None:
         if not isinstance(resource_id, str) or not resource_id:
@@ -472,8 +481,6 @@ class Case:
             if not any(item["web_path"] == ref["web_path"] for item in opened):
                 opened.append(ref)
 
-        calls = state.calls.setdefault(session_id, {})
-        token = f"c{len(calls) + 1}"
         record = {
             "tool": tool,
             "arguments": {
@@ -500,7 +507,20 @@ class Case:
         if span:
             record["span"] = span
 
-        calls[token] = record
+        return self._store_call(session_id, record)
+
+    def _store_call(self, session_id: str, record: dict) -> str:
+        """Give a finished record the next cite token, and store it.
+
+        The token is chosen and taken in one step. Counting the calls first and
+        storing later let an exec run recorded in between take the same token,
+        and one record overwrote the other.
+        """
+        with self._tokens:
+            calls = state.calls.setdefault(session_id, {})
+            token = f"c{len(calls) + 1}"
+            calls[token] = record
+
         return token
 
     def remember_output(
@@ -519,9 +539,7 @@ class Case:
         if session_id not in state.pending:
             return None
 
-        calls = state.calls.setdefault(session_id, {})
-        token = f"c{len(calls) + 1}"
-        calls[token] = {
+        record = {
             "tool": tool,
             "arguments": {
                 key: value for key, value in agent_args.items() if value is not None
@@ -533,7 +551,7 @@ class Case:
             "by": by,
             "output": output,
         }
-        return token
+        return self._store_call(session_id, record)
 
     def _call_dicom(self, ref: dict, tool: str, args: dict, result: dict) -> dict:
         """Metadata, or the preview slice the page shows for this call."""

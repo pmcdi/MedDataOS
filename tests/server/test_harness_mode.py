@@ -154,9 +154,15 @@ def test_the_harness_offers_its_own_tools_and_lists_the_skills(answered):
     assert {"reference_search", "reference_read", "load_skill"} <= {
         tool["name"] for tool in first["tools"]
     }
-    assert "Skills: dicom:" in first["instructions"]
+    assert "Skills: chart-evidence:" in first["instructions"]
+    # It has no segmentation server and no sandbox, so those skills are not its own.
+    assert "anatomy-segmentation:" not in first["instructions"]
+    assert "image-measurement:" not in first["instructions"]
     assert "never patient details" in first["instructions"]
-    assert "Launch an agent when it has tools you do not" in first["instructions"]
+    assert (
+        "Launch an agent when it has a skill that is not in your own list"
+        in first["instructions"]
+    )
     assert "follow what it says" not in first["instructions"]
     assert "would fill this conversation" not in first["instructions"]
 

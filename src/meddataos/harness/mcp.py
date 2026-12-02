@@ -50,7 +50,7 @@ from uuid import uuid4
 
 from meddataos.core import registry
 from meddataos.core.workspace import REPO, WORKSPACES
-from meddataos.harness.agents import expand_grants
+from meddataos.harness.grants import expand_grants
 from meddataos.harness.mcp_config import (
     ROUTER,
     ApprovalNeeded,
