@@ -418,6 +418,7 @@ def test_the_ranking_of_sources_is_the_one_the_ledger_uses():
         "a physician note": "physician",
         "a preliminary read": "radiology_prelim",
         "a chart table": "chart_table",
+        "an image header": "image_header",
         "a nursing phone note": "nursing_phone",
         "a research form": "research_form",
         "a registry row": "registry",

@@ -248,3 +248,38 @@ def test_a_ledger_that_is_not_built_documents_nothing():
     service.status = "building"
 
     assert service.deaths() == []
+
+
+# ---------------------------------------------------------------------------
+# The facts inside a quote, so the server can compare them with other sources.
+# ---------------------------------------------------------------------------
+
+
+def test_the_facts_inside_a_passage_are_the_ones_whose_quote_overlaps_it():
+    size = fact("T1", "tumor.size_cm", "3.87", "2011-03-18", "3.87 cm", 100)
+    site = fact("T2", "tumor.location", "segment 4a", "2011-03-18", "segment 4a", 140)
+    service = _service(size, site)
+
+    assert [item.fact_id for item in service.facts_within("note:rad", 95, 104)] == ["T1"]
+    assert [item.fact_id for item in service.facts_within("note:rad", 90, 160)] == [
+        "T1",
+        "T2",
+    ]
+    # Touching is not overlapping: the passage ends where the quote starts.
+    assert service.facts_within("note:rad", 80, 100) == []
+
+
+def test_a_passage_of_another_note_or_its_scan_holds_none_of_its_facts():
+    size = fact("T1", "tumor.size_cm", "3.87", "2011-03-18", "3.87 cm", 100)
+    scanned = _death_fact("S1", "tumor.size_cm", "3.9", "3.9 cm", note_id="note:rad#ocr1")
+    service = _service(size, scanned)
+
+    assert service.facts_within("note:other", 90, 120) == []
+    assert [item.fact_id for item in service.facts_within("note:rad", 0, 200)] == ["T1"]
+
+
+def test_a_ledger_that_is_not_built_has_no_facts_in_any_passage():
+    service = LedgerService()
+    service.status = "building"
+
+    assert service.facts_within("note:rad", 0, 1000) == []

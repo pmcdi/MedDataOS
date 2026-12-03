@@ -268,6 +268,9 @@ class Tools:
         self.case_paths = case_paths
         return {"status": "ok", "name": name, "result": {"exit_code": 0}}
 
+    def tool_digest(self, name: str) -> str:
+        return ""
+
 
 def _exec(by: str, scope, monkeypatch) -> object:
     tools = Tools()

@@ -26,6 +26,7 @@ _REGION_PRIORITY = ("abdomen", "chest", "neck", "head", "pelvis", "extremity")
 
 _PUBLIC_META_KEYS = (
     "Modality",
+    "PatientSex",
     "SeriesDescription",
     "ProtocolName",
     "StudyDescription",

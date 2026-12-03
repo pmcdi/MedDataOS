@@ -95,6 +95,8 @@ class McpTool:
     definition: dict = field(default_factory=dict)
     # Parameters the server marks as paths; None when it marks none.
     path_params: frozenset[str] | None = None
+    # The hash of its description and schema when it was listed, as pinned.
+    digest: str = ""
 
 
 class McpError(Exception):
@@ -695,6 +697,9 @@ class McpHub:
             pass
 
     def _register(self, server: ServerConfig, listed: Iterable[Any]) -> None:
+        listed = list(listed)
+        digests = fingerprints(listed)
+
         for tool in listed:
             name = f"mcp__{server.name}__{tool.name}"
             description = str(tool.description or tool.name)[:MAX_DESCRIPTION_CHARS]
@@ -719,6 +724,7 @@ class McpHub:
                     },
                 },
                 path_params=path_params_of(schema),
+                digest=digests.get(str(tool.name), ""),
             )
             registry.register(name, server.evidence, f"mcp:{server.name}")
 

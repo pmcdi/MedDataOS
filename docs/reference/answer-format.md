@@ -87,6 +87,8 @@ An answer may carry `discrepancies`, for citations that give different values fo
 
 `cite` is a cite token or a finding id. The server refuses an entry whose values come from one citation, are the same, or name a citation the answer does not have. Every number and date in a value, and in the rationale, has to be in what its citation holds: the quotes of a note, the read of a table, the header fields of a series, or a computed result. So a difference worked out by hand is refused, and so is a number from a slice a model looked at. Words are not checked. The server adds the file each value is from and which values are on one side.
 
+The server adds entries of its own for notes and tables that disagree, after the router's (see [Cited answers](../concepts/citations.md#sources-that-disagree)). Their values are on the sides the comparison gave, so values within measurement tolerance share one. The router cannot mark an entry as the server's.
+
 A refused answer is appended to the conversation, followed by a user message that starts with `The server refused that answer.`, states the problem, repeats the rule and the example, and lists the opened `web_path` values. The server does this at most six times after the original answer. The next failure is shown on the page as `The agent could not produce an answer with valid citations. Last problem: …`.
 
 Anything other than a chat completion (`choices[0].message` as an object), a connection error, or a timeout is shown as `The agent failed: …`.

@@ -160,6 +160,28 @@ class LedgerService:
     # For the server
     # -----------------------------------------------------------------------
 
+    def facts_within(self, note_id: str, start: int, end: int) -> list[Any]:
+        """Facts whose quote overlaps this passage of a typed note.
+
+        The server asks with the offsets of a quote it found in the note, so it
+        can compare what the quote says with other sources. A fact from OCR text
+        has its own offsets and note id, and never matches. Empty while the
+        ledger is not built.
+        """
+        with self._lock:
+            ledger = self._ledger
+
+        if ledger is None:
+            return []
+
+        return [
+            fact
+            for fact in ledger.facts
+            if fact.note_id == note_id
+            and fact.char_start < end
+            and start < fact.char_end
+        ]
+
     def deaths(self) -> list[Any]:
         """Facts that document the patient's death, most reliable source first.
 

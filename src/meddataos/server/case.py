@@ -17,6 +17,7 @@ from meddataos.core.datactrl.tools import TOOL_DEFINITIONS, dispatch
 from meddataos.core.verifier import Contract
 from meddataos.core.verifier.paths import path_key, web_path
 from meddataos.core.workspace import workspace_for
+from meddataos.server import digest
 from meddataos.server.state import log, state
 
 # ---------------------------------------------------------------------------
@@ -502,10 +503,15 @@ class Case:
             "patient_id": state.root.name if state.root is not None else "",
             "by": by,
         }
+        hashed = self._file_digest(ref.get("id"))
+
+        if hashed:
+            record["sha256"] = hashed
+
         table = self._call_table(ref, tool, result)
 
         if table:
-            record["table"] = table
+            record["table"] = {**table, **self._table_layout(ref)}
 
         dicom = self._call_dicom(ref, tool, agent_args, result)
 
@@ -518,6 +524,29 @@ class Case:
             record["span"] = span
 
         return self._store_call(session_id, record)
+
+    def _file_digest(self, resource_id: object) -> str | None:
+        """The SHA-256 of the file or series folder a resource is, or None."""
+        if state.root is None:
+            return None
+
+        path = next(
+            (
+                ref.get("path")
+                for ref in self._rows()
+                if ref.get("id") == resource_id and isinstance(ref.get("path"), str)
+            ),
+            None,
+        )
+
+        if path is None:
+            return None
+
+        try:
+            return digest.of_path(state.root / path)
+        except OSError as exc:
+            log("server", f"could not hash {path}: {exc}")
+            return None
 
     def _store_call(self, session_id: str, record: dict) -> str:
         """Give a finished record the next cite token, and store it.
@@ -540,11 +569,13 @@ class Case:
         agent_args: dict,
         output: dict,
         by: str = "router",
+        tool_digest: str = "",
     ) -> str | None:
         """Record a derived call, such as an exec run, and return its cite token.
 
         A derived call reads no case file: what it printed is the record the
-        verifier checks a cited value against.
+        verifier checks a cited value against. Its hash is kept for the audit,
+        and so is ``tool_digest``, the hash of an MCP tool's definition.
         """
         if session_id not in state.pending:
             return None
@@ -560,7 +591,12 @@ class Case:
             "patient_id": state.root.name if state.root is not None else "",
             "by": by,
             "output": output,
+            "output_sha256": digest.of_value(output),
         }
+
+        if tool_digest:
+            record["tool_digest"] = tool_digest
+
         return self._store_call(session_id, record)
 
     def _call_dicom(self, ref: dict, tool: str, args: dict, result: dict) -> dict:
@@ -663,6 +699,35 @@ class Case:
             return {"view": "score", **data}
 
         return {}
+
+    @staticmethod
+    def _table_layout(ref: dict) -> dict:
+        """How the table is laid out, which says what its cells mean.
+
+        ``shape`` and the column ``roles`` (which column is the test, the value,
+        the time) let the server key a cited cell, such as the value on a
+        platelet row as ``lab.platelets``, to compare it with other sources.
+        """
+        try:
+            described = json.loads(
+                dispatch(
+                    "describe", {"root": str(state.root), "resource_id": ref["id"]}
+                )
+            )
+        except Exception:  # noqa: BLE001 - a read is still citable without its layout
+            return {}
+
+        raw = described.get("summary") if isinstance(described, dict) else None
+        summary = raw if isinstance(raw, dict) else {}
+        layout: dict = {}
+
+        if isinstance(summary.get("shape"), str):
+            layout["shape"] = summary["shape"]
+
+        if isinstance(summary.get("roles"), dict):
+            layout["roles"] = dict(summary["roles"])
+
+        return layout
 
     @staticmethod
     def _dicom_metadata(raw: object) -> dict:

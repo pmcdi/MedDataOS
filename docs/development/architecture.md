@@ -63,7 +63,7 @@ web/                       the page
 3. Each tool call runs in `server/case.py` (case reads through `core/datactrl`), in `harness/tools.py` (references, skills, the ledger, the sandbox, MCP tools), or as an agent (`harness/agents.py`, run by `dispatch`).
 4. Reads and derived runs are recorded under cite tokens in `server/case.py`. Large payloads go to the session workspace (`core/workspace.py`).
 5. The reply is judged by `core/verifier` and sent back with the reason until it passes, at most six times.
-6. `server/store.py` saves the chat and an audit run; the page gets the answer.
+6. `server/store.py` saves the chat and an audit run, chained by hash to the one before; the page gets the answer. `server/verify.py` checks saved runs again (`pixi run verify`).
 
 `Conversation` and the question still live in `server/dispatch.py`: they write trace steps, budgets and token use into the server's session state. Moving them into `core/` needs a session interface first.
 

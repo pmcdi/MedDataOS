@@ -9,6 +9,7 @@ the server's sessions: the calls of a question come in as a dict.
 from __future__ import annotations
 
 import re
+from collections.abc import Collection, Iterator, Mapping
 from typing import ClassVar
 
 from meddataos.core.datactrl.utils import provenance
@@ -345,12 +346,14 @@ class Contract:
     _SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
 
     @staticmethod
-    def sentence_numbers_problem(response: str, calls: dict[str, dict]) -> str | None:
-        """A number or date that the calls a sentence cites did not return.
+    def _judged_sentences(
+        response: str, calls: dict[str, dict], held: Mapping[str, list]
+    ) -> Iterator[tuple[str, list, list[str], list[str]]]:
+        """Each sentence whose every marker holds something to check numbers in.
 
-        Only sentences whose every marker is a call with recorded output (a table
-        read, or an exec run) are judged. One that also cites a note, an image, a
-        file or a finding may take its numbers from there.
+        Yields its words without markers, what its markers hold, and which of
+        them are in ``held`` and which are calls. A marker that is neither (an
+        image a model looked at, a file) leaves its sentence out.
         """
         for sentence in Contract._SENTENCE_END.split(response):
             tokens = list(dict.fromkeys(Contract._MARKER.findall(sentence)))
@@ -358,26 +361,97 @@ class Contract:
             if not tokens:
                 continue
 
-            cited = [calls.get(token) for token in tokens]
-            outputs = [Contract.returned_by(call) for call in cited]
+            returned: list[object] = []
+            from_held: list[str] = []
+            from_calls: list[str] = []
 
-            if any(output is None for output in outputs):
-                continue
+            for token in tokens:
+                call = calls.get(token)
+                output = Contract.returned_by(call)
 
-            # What was asked counts too, such as the date a score was taken at.
-            returned = [
-                {"data": output, "asked": (call or {}).get("arguments") or {}}
-                for call, output in zip(cited, outputs, strict=True)
-            ]
-            words = Contract._MARKER.sub(" ", sentence).strip()
+                if output is not None:
+                    # What was asked counts too, such as the date a score was taken at.
+                    asked = (call or {}).get("arguments") or {}
+                    returned.append({"data": output, "asked": asked})
+                    from_calls.append(token)
+                elif token in held:
+                    returned.append(held[token])
+                    from_held.append(token)
+                else:
+                    break
+            else:
+                words = Contract._MARKER.sub(" ", sentence).strip()
+                yield words, returned, from_held, from_calls
+
+    @staticmethod
+    def sentence_numbers_problem(
+        response: str,
+        calls: dict[str, dict],
+        held: Mapping[str, list] | None = None,
+    ) -> str | None:
+        """A number or date that what a sentence cites does not hold.
+
+        A sentence is judged when every marker in it is a call with recorded
+        output (a table read, or an exec run) or a finding in ``held``: what that
+        finding's checked citation holds, and its agent's own sentence. So the
+        router cannot change a value an agent found. One that also cites a read
+        of a note, an image or a file is not judged here.
+        """
+        judged = Contract._judged_sentences(response, calls, held or {})
+
+        for words, returned, findings, _ in judged:
             missing = provenance.unsupported(words, returned)
+
+            if missing and findings:
+                return (
+                    f"The sentence {words!r} gives {', '.join(missing)}, which "
+                    f"nothing it cites holds. A number or date from a finding "
+                    f"({', '.join(findings)}) has to be given as the "
+                    "finding gives it, and one from a read has to be one the "
+                    "read returned. Give it as they do, or leave it out."
+                )
 
             if missing:
                 return (
                     f"The sentence {words!r} gives {', '.join(missing)}, which no "
-                    "call it cites returned. A number or date has to be one a fetch "
-                    "returned (a cell, a series statistic, a score) or exec printed; "
-                    "fetch or compute it, or leave it out."
+                    "call it cites returned. A number or date has to be one a "
+                    "fetch returned (a cell, a series statistic, a score) or exec "
+                    "printed; fetch or compute it, or leave it out."
+                )
+
+        return None
+
+    @staticmethod
+    def quoted_numbers_problem(
+        response: str,
+        calls: dict[str, dict],
+        held: Mapping[str, list],
+        quoted: Collection[str],
+    ) -> str | None:
+        """A number or date in a sentence citing a quote that nothing it cites holds.
+
+        ``held`` holds what each finding and each ``quoted`` citation (a note
+        whose quotes the server found, header fields it read) holds. Only a
+        sentence citing one of ``quoted`` is judged here: the others are the work
+        of ``sentence_numbers_problem``.
+        """
+        for words, returned, from_held, _ in Contract._judged_sentences(
+            response, calls, held
+        ):
+            cited = [token for token in from_held if token in quoted]
+
+            if not cited:
+                continue
+
+            missing = provenance.unsupported(words, returned)
+
+            if missing:
+                return (
+                    f"The sentence {words!r} gives {', '.join(missing)}, which is "
+                    f"not in the quotes it cites ({', '.join(cited)}) or in its "
+                    "other citations. A number or date from a note has to be in "
+                    "the passage you quote: quote the passage that gives it, or "
+                    "leave it out."
                 )
 
         return None
@@ -702,6 +776,8 @@ class Contract:
                 "view": "rows",
                 "columns": raw.get("columns") or [],
                 "rows": {number: rows[number] for number in rows if number in kept},
+                # How the table is laid out, so a cell's meaning travels with it.
+                **{name: raw[name] for name in ("shape", "roles") if raw.get(name)},
             }
         else:
             citation["table"] = raw

@@ -40,6 +40,7 @@ nav:
       - Define an agent: guides/agents.md
       - Use an external agent: guides/external-agent.md
       - Run the evals: guides/evals.md
+      - Check saved answers: guides/verify.md
       - Troubleshooting: guides/troubleshooting.md
   - Reference:
       - Settings: reference/settings.md

@@ -10,7 +10,7 @@ import json
 import re
 from collections.abc import Mapping
 
-from meddataos.core.verifier import discrepancies, schema
+from meddataos.core.verifier import discrepancies, schema, units
 from meddataos.core.verifier.contract import Contract
 from meddataos.core.verifier.paths import path_key
 
@@ -44,6 +44,8 @@ class Answer:
         findings: frozenset[str] = frozenset(),
         every_citation: bool = False,
         unsupported: Mapping[str, str] | None = None,
+        said: Mapping[str, str] | None = None,
+        quote_numbers: bool = False,
     ) -> None:
         """Keep the reply and the files opened while it was written.
 
@@ -55,6 +57,14 @@ class Answer:
         ``unsupported`` is why a citation's quotes do not support the sentence
         that cites them, by marker, as ``support.check`` judged. Such a citation
         is unusable like one the contract refuses.
+
+        ``said`` is each finding's text, as its agent wrote it, by finding id. A
+        sentence citing a finding may give the numbers that text gives, or that
+        the finding's citation holds, and no others.
+
+        ``quote_numbers`` refuses a reply with ``quote_number_problem``: a sentence
+        citing a note whose numbers are not in its quotes. Without it, the server
+        can still log that problem.
         """
         self.text = text.strip()
         self.opened = opened
@@ -63,7 +73,10 @@ class Answer:
         self.findings = findings
         self.every_citation = every_citation
         self.unsupported = dict(unsupported or {})
+        self.said = dict(said or {})
+        self.quote_numbers = quote_numbers
         self._problem = self._UNSET
+        self._quote_problem: object = self._UNSET
 
     @property
     def problem(self) -> str | None:
@@ -74,6 +87,71 @@ class Answer:
             return found
 
         return self._problem if isinstance(self._problem, str) else None
+
+    @property
+    def quote_number_problem(self) -> str | None:
+        """A sentence citing a note that gives a number its quotes do not hold.
+
+        Its other citations count too: a number may come from a table read or a
+        finding the same sentence cites. Only citations that are usable count.
+        """
+        if self._quote_problem is self._UNSET:
+            self._quote_problem = self._find_quote_problem()
+
+        return self._quote_problem if isinstance(self._quote_problem, str) else None
+
+    def _find_quote_problem(self) -> str | None:
+        try:
+            parsed = json.loads(self.text)
+        except json.JSONDecodeError:
+            return None
+
+        if not isinstance(parsed, dict):
+            return None
+
+        response, citations = parsed.get("response"), parsed.get("citations")
+
+        if not isinstance(response, str) or not isinstance(citations, list):
+            return None
+
+        trusted = [item for item in citations if self._is_finding(item)]
+        held = self._finding_holdings(trusted)
+        quoted = self._quote_holdings(
+            [item for item in citations if not self._is_finding(item)], response
+        )
+        return Contract.quoted_numbers_problem(
+            response, self.calls, {**held, **quoted}, quoted
+        )
+
+    def _quote_holdings(self, own: list, response: str) -> dict[str, list]:
+        """What each usable citation of a note or of header fields holds."""
+        holdings: dict[str, list] = {}
+
+        for item in own:
+            if not isinstance(item, dict) or not isinstance(item.get("cite"), str):
+                continue
+
+            call = self.calls.get(item["cite"])
+
+            if not isinstance(call, dict):
+                continue
+
+            quoted = isinstance(call.get("span"), dict) and item.get("evidence")
+            read_fields = bool((call.get("dicom") or {}).get("metadata"))
+
+            if not (quoted or read_fields):
+                continue
+
+            if Contract.citation_problem(
+                item, response, self.calls, self._web_paths()
+            ) or self._support_problem(item):
+                continue
+
+            holdings[item["cite"]] = discrepancies.holding(
+                discrepancies.record_of(item, call)
+            )
+
+        return holdings
 
     def correction(self) -> str:
         """What the agent is told when this reply is refused."""
@@ -202,7 +280,11 @@ class Answer:
         return (
             self._unknown_finding(response, own)
             or Contract.marker_problem(response)
-            or Contract.sentence_numbers_problem(response, self.calls)
+            or Contract.sentence_numbers_problem(
+                response, self.calls, self._finding_holdings(trusted)
+            )
+            or units.problem(response, self.calls)
+            or (self.quote_number_problem if self.quote_numbers else None)
             or discrepancies.problem(
                 parsed.get("discrepancies"), self._records(trusted, own, problems)
             )
@@ -228,6 +310,26 @@ class Answer:
             records[marker] = discrepancies.record_of(item, call)
 
         return records
+
+    def _finding_holdings(self, trusted: list) -> dict[str, list]:
+        """What each cited finding holds that a number in a sentence may come from.
+
+        Its checked citation (cells, quotes, a computed result, header fields),
+        and the sentences its agent wrote, without their markers.
+        """
+        holdings: dict[str, list] = {}
+
+        for item in trusted:
+            if not isinstance(item, dict) or not item.get("id"):
+                continue
+
+            finding_id = str(item["id"])
+            text = Contract._MARKER.sub(" ", self.said.get(finding_id, ""))
+            holdings[finding_id] = discrepancies.holding(
+                [*discrepancies.record_of(item), text]
+            )
+
+        return holdings
 
     def _is_finding(self, citation: object) -> bool:
         return isinstance(citation, dict) and citation.get("finding") in self.findings

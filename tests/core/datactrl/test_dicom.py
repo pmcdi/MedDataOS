@@ -155,6 +155,7 @@ def _write_tiny_ct(
     frame_of_reference_uid: str | None = None,
     sop_uid: str | None = None,
     modality: str = "CT",
+    sex: str | None = None,
 ) -> str:
     file_meta = Dataset()
     file_meta.MediaStorageSOPClassUID = "1.2.840.10008.5.1.4.1.1.2"
@@ -166,6 +167,10 @@ def _write_tiny_ct(
     ds.SOPClassUID = file_meta.MediaStorageSOPClassUID
     ds.SOPInstanceUID = file_meta.MediaStorageSOPInstanceUID
     ds.PatientID = "TEST"
+
+    if sex is not None:
+        ds.PatientSex = sex
+
     ds.StudyInstanceUID = study_uid or generate_uid()
     ds.SeriesInstanceUID = series_uid
     ds.Modality = modality
@@ -709,3 +714,35 @@ def test_a_volume_written_to_a_file_may_be_larger_than_one_sent_inline(
     written = dicom_volume.volume_payload(image, tmp_path)
     assert Path(written["volume_path"]).is_file()
     assert written["meta"]["n_voxels"] == 512
+
+
+def test_the_metadata_gives_the_patient_sex_from_the_header(tmp_path: Path):
+    # The crawl index does not keep it; the header of the series' first file does.
+    series_uid = generate_uid()
+    series_dir = tmp_path / "ct"
+    series_dir.mkdir()
+    for i in range(2):
+        _write_tiny_ct(
+            series_dir / f"img{i}.dcm",
+            series_uid=series_uid,
+            instance_number=i + 1,
+            sex="F",
+        )
+
+    case = Case.open(tmp_path)
+    series = case.report.dicom[0]
+
+    assert case.fetch(series.id, view="metadata")["data"]["metadata"]["PatientSex"] == "F"
+    assert case.describe(series.id)["summary"]["PatientSex"] == "F"
+
+
+def test_a_header_without_a_sex_gives_none(tmp_path: Path):
+    series_uid = generate_uid()
+    series_dir = tmp_path / "ct"
+    series_dir.mkdir()
+    _write_tiny_ct(series_dir / "img0.dcm", series_uid=series_uid, instance_number=1)
+
+    case = Case.open(tmp_path)
+    series = case.report.dicom[0]
+
+    assert "PatientSex" not in case.fetch(series.id, view="metadata")["data"]["metadata"]

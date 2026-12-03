@@ -60,6 +60,7 @@ SOURCE_RELIABILITY = {
     # may choose from.
     "lab_table": 1,  # a lab system export: the result as reported
     "imaging_measurement": 2,  # measured on the images
+    "image_header": 3,  # a DICOM header field, entered when the study was registered
     "chart_table": 3,  # entered at the visit, like a physician note
     "registry": 6,  # abstracted afterwards, like a research form
 }

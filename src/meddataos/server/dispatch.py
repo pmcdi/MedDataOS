@@ -286,17 +286,63 @@ def documented_deaths() -> list:
     return harness_tools().ledger.deaths()
 
 
-async def finished(text: str, session_id: str) -> str:
-    """An answer that passed, with a documented death added when it was asked for.
+def quote_numbers_mode() -> str:
+    """``log``, ``enforce`` or ``off``: the rule that numbers are in the quotes.
 
-    See ``vital.with_death``: only a question about the patient's state gets it.
+    See ``Answer.quote_number_problem``. It starts by logging what it would
+    refuse, as quotes paraphrase; ``enforce`` sends such a reply back.
+    """
+    mode = os.getenv("HARNESS_QUOTE_NUMBERS", "log").strip().lower()
+    return mode if mode in {"log", "enforce", "off"} else "log"
+
+
+def warn_quote_numbers(session_id: str, by: str, verdict: Answer) -> None:
+    """Log and keep with the run what the quote rule would have refused."""
+    if quote_numbers_mode() != "log":
+        return
+
+    problem = verdict.quote_number_problem
+
+    if not problem:
+        return
+
+    log(
+        "agent",
+        f"session={short_session(session_id)} {by} would be refused (logged only): "
+        f"{problem}",
+    )
+    run = state.runs.get(session_id)
+
+    if run is not None:
+        run.setdefault("warnings", []).append(
+            {"by": by, "check": "quote_numbers", "problem": problem}
+        )
+
+
+def facts_under(note_id: str, start: int, end: int) -> list:
+    """The ledger's facts inside a passage of a note; empty while it is not built."""
+    if not state.harness:
+        return []
+
+    return harness_tools().ledger.facts_within(note_id, start, end)
+
+
+async def finished(text: str, session_id: str) -> str:
+    """An answer that passed, with what the server adds to every answer.
+
+    A documented death when it was asked for (``vital.with_death``: only a
+    question about the patient's state gets it), and what the cited notes and
+    tables disagree on (``findings.with_disagreements``).
     """
     history = state.sessions[session_id].history
     question = next(
         (turn["content"] for turn in reversed(history) if turn["role"] == "user"), ""
     )
-    return await asyncio.to_thread(
+    text = await asyncio.to_thread(
         vital.with_death, text, session_id, documented_deaths(), question
+    )
+    return await asyncio.to_thread(
+        findings.with_disagreements, session_id, text, facts_under
     )
 
 
@@ -647,7 +693,12 @@ class Conversation(ToolLoop):
 
         if result["status"] == "ok" and evidence_of(name) is Evidence.DERIVED:
             token = case.remember_output(
-                self.session_id, name, arguments, result["result"], self.by
+                self.session_id,
+                name,
+                arguments,
+                result["result"],
+                self.by,
+                tool_digest=harness_tools().tool_digest(name),
             )
 
             if token:
@@ -1246,7 +1297,14 @@ def _judge(
         else [{"web_path": call.get("web_path") or ""} for call in calls.values()]
     )
     # No other files: a path it did not open is not evidence.
-    verdict = Answer(text, opened, [], calls, unsupported=unsupported)
+    verdict = Answer(
+        text,
+        opened,
+        [],
+        calls,
+        unsupported=unsupported,
+        quote_numbers=quote_numbers_mode() == "enforce",
+    )
 
     if verdict.problem is None and not findings.cites(text) and not may_cite_nothing:
         return verdict, NOTHING_READ
@@ -1282,6 +1340,7 @@ async def run_consult(name: str, conversation: Conversation, session_id: str) ->
 
             if verdict is not None and not problem:
                 log("agent", f"session={label} consult {name} ok")
+                warn_quote_numbers(session_id, name, verdict)
                 return findings.accept(
                     session_id,
                     name,
@@ -1290,6 +1349,7 @@ async def run_consult(name: str, conversation: Conversation, session_id: str) ->
                     verdict,
                     background=conversation.background_only,
                     supported=supported,
+                    facts_under=facts_under,
                 )
 
             log(
@@ -1383,10 +1443,13 @@ class Question:
                     findings.known(self.session_id),
                     every_citation=True,
                     unsupported=supported.problems,
+                    said=findings.said(self.session_id),
+                    quote_numbers=quote_numbers_mode() == "enforce",
                 )
                 problem = verdict.problem or ""
 
                 if verdict.problem is None:
+                    warn_quote_numbers(self.session_id, "router", verdict)
                     text = with_support(text, supported)
                     await self._deliver(await finished(text, self.session_id))
                     return
@@ -1506,7 +1569,10 @@ class Question:
                 "values from different sources differ, or you are asked whether they "
                 "agree, load the skill for conflicts, then give each value with its "
                 "own marker, say which you prefer and why, and list it under "
-                "discrepancies. Say when they agree, too."
+                "discrepancies. Say when they agree, too. A result's disagreements "
+                "are what the server found its findings disagree with, comparing "
+                "notes with tables: the server adds them to your answer, so say in "
+                "words which value you prefer and why."
             )
 
         return "\n".join(lines)
@@ -1527,6 +1593,10 @@ class Question:
         uncited = not failed and not findings.cites(message)
 
         calls = state.calls.get(self.session_id, {})
+        held = [
+            {"id": item.id, "agent": item.specialist, "text": item.text}
+            for item in (state.findings.get(self.session_id) or {}).values()
+        ]
         message = case.expand_citations(message, calls)
         message = case.name_sources(message, calls)
         message = case.stamp_basis(message, calls)
@@ -1568,6 +1638,8 @@ class Question:
                     "calls": store.calls_for_audit(calls),
                     "answer": message,
                     "citations": store.citations_for_audit(message),
+                    "findings": held,
+                    "warnings": run.get("warnings") or [],
                 },
             )
 

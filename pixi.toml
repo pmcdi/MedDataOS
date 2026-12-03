@@ -26,6 +26,7 @@ dicom-sandbox-install = { cmd = "pixi install -e dicom-sandbox", description = "
 test = "pytest tests"
 mcp = { cmd = "python -m meddataos.harness.mcp_cli", description = "Register, list, inspect, remove and trust MCP servers: pixi run mcp --help" }
 eval = { cmd = "python -m scripts.evals.run", description = "Ask the eval questions through the server and score the answers" }
+verify = { cmd = "python -m meddataos.server.verify", description = "Check saved answers again against the case folder, with no model: pixi run verify <case>" }
 
 ############################################## STYLE ###############################################
 # Style covers datactrl, the server, the harness and the eval runner. Specialists are not in this gate yet.

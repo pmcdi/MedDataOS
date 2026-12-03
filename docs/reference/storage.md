@@ -20,11 +20,15 @@ Sessions, pins, and reviews are rewritten when the page changes them. Audit runs
 
 ## Audit run
 
-Each run stores the question, start and finish times, `duration_ms`, `outcome` (`success`, `failure`, or `fallback` when the router's answer was refused every time and the checked findings were shown instead), the step list, tool calls, citation-check refusals, the delivered answer, and citation summaries.
+Each run stores the question, start and finish times, `duration_ms`, `outcome` (`success`, `failure`, or `fallback` when the router's answer was refused every time and the checked findings were shown instead), the step list, tool calls, citation-check refusals, the delivered answer, citation summaries, the agents' findings, warnings, and two hashes.
 
-A tool call in the export is the cite token, tool name, file label, modality, `web_path`, and `by`: `router`, or the subagent that made the read. A refusal is the attempt number and the problem string. A citation summary keeps `cite`, `id`, `kind`, `web_path`, `summary`, `agent`, `inputs`, `finding`, and `basis` when those fields are present. A consult step keeps the question, context, and reply.
+A tool call in the export is the cite token, tool name, `arguments` (enough to repeat the read), file label, modality, `web_path`, and `by`: `router`, or the subagent that made the read. A read also keeps `sha256`, the hash of the file it opened (for a DICOM series, of every file in its folder by name). A run of code or an MCP tool keeps `output_sha256`, the hash of what it printed, and `output` itself when it is under 20,000 characters; an MCP tool also keeps `tool_digest`, the hash of its description and schema when it was listed. A refusal is the attempt number and the problem string. A citation summary keeps `cite`, `id`, `kind`, `web_path`, `summary`, `agent`, `inputs`, `finding`, and `basis` when those fields are present. A finding is its `id`, `agent`, and the `text` its agent wrote. A warning is what a check that only logs would have refused: `by` (the router or an agent), `check` (`quote_numbers`), and the `problem`. A consult step keeps the question, context, and reply.
 
-The export leaves out file bodies, evidence quotes, and the correction prompt sent back to the agent.
+The export leaves out file bodies, note text, and the correction prompt sent back to the agent. The delivered answer keeps its citations whole, quotes and cells included.
+
+## The audit chain
+
+Each run's `run_hash` is the SHA-256 of its stored fields and of `prev_hash`, the `run_hash` of the run stored before it. A run changed, removed or put in after it was written breaks the chain from there on, and [`pixi run verify`](../guides/verify.md) says where. This shows a change only to someone who kept a later hash somewhere the database's owner cannot rewrite: anyone who can write the database can rebuild the whole chain. Runs saved before the chain (schema version 1) have empty hashes; opening an older store adds the new columns.
 
 ## How to read it
 

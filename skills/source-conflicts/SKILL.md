@@ -22,7 +22,7 @@ Shows both sides of a disagreement, and does not settle it silently.
    primary.
 4. Rank the sources: pathology; then a final radiology report or a lab table; then an
    operative note or a measurement on the images; then a physician note, a preliminary
-   read or a chart table; then a nursing phone note; then a research form or a registry
+   read, a chart table or an image header; then a nursing phone note; then a research form or a registry
    row. OCR text ranks after the same source typed. Between equals, prefer the latest.
 5. Say what may explain it. Imaging and pathology sizes differ legitimately, and values
    more than a year apart may be a real change.
@@ -41,6 +41,7 @@ Shows both sides of a disagreement, and does not settle it silently.
   `preferred`, and one value per source with its `cite`. Give each value as its source
   does. Leave out a number or a date the source does not hold, such as a difference you
   worked out.
+- The server adds notes that disagree with tables to the answer. Say which you prefer.
 - Only the final answer has `discrepancies`. In an agent's reply, cite your own side,
   say in the response which value it disagrees with and where that came from, and add
   your value to `facts` under the ledger's name, so the final answer can set the two

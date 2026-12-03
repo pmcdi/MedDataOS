@@ -117,17 +117,24 @@ def _item_problem(item: Discrepancy, records: dict[str, list[Any]]) -> str | Non
     return None
 
 
-def _unsupported(text: str, held: list[Any]) -> list[str]:
-    """Numbers and dates in some text that these records do not hold."""
+def holding(held: list[Any]) -> list[Any]:
+    """These records, with each date they write in words also given as ISO.
+
+    A quote writes its date in words, and a value may give the same one as ISO.
+    """
     strings: list[str] = []
     provenance.collect_values(held, [], strings)
-    # A quote writes its date in words, and a value may give the same one as ISO.
     in_words = [
         iso_part
         for string in strings
         for _written, iso_part, _span in provenance.written_dates(string)
     ]
-    return provenance.unsupported(text, [held, {"dates": in_words}])
+    return [held, {"dates": in_words}]
+
+
+def _unsupported(text: str, held: list[Any]) -> list[str]:
+    """Numbers and dates in some text that these records do not hold."""
+    return provenance.unsupported(text, holding(held))
 
 
 def sides_of(values: list[DiscrepancyValue]) -> list[int]:
@@ -170,38 +177,81 @@ def finished(sent: object, citations: list) -> list[dict]:
     """The checked disagreements as the page gets them.
 
     The server, not the model, says which file a value is from and which values
-    are on one side.
+    are on one side. The ones the server found itself come after the model's.
     """
     by_marker = {
         str(item["id"]): item
         for item in citations
         if isinstance(item, dict) and item.get("id")
     }
+    items = sent if isinstance(sent, list) else []
+    found = [
+        item for item in items if isinstance(item, dict) and item.get("by") == "server"
+    ]
     shown: list[dict] = []
 
-    for item in _DISCREPANCIES.validate_python(sent or []):
+    for item in _DISCREPANCIES.validate_python([i for i in items if i not in found]):
         values: list[dict] = []
 
         for value, side in zip(item.values, sides_of(item.values), strict=True):
             citation = by_marker.get(value.cite)
 
-            if citation is None:
-                continue
-
-            values.append(
-                {
-                    **value.model_dump(exclude_none=True),
-                    "side": side,
-                    "file": citation.get("file"),
-                    "agent": citation.get("agent"),
-                    "by": (citation.get("basis") or {}).get("by"),
-                }
-            )
+            if citation is not None:
+                values.append(
+                    _source_of(
+                        {**value.model_dump(exclude_none=True), "side": side}, citation
+                    )
+                )
 
         if len({value["side"] for value in values}) < 2:
             continue
 
         entry = item.model_dump(exclude_none=True, exclude={"values"})
+        shown.append({**entry, "values": values})
+
+    return shown + _finished_found(found, by_marker)
+
+
+def _source_of(value: dict, citation: dict) -> dict:
+    return {
+        **value,
+        "file": citation.get("file"),
+        "agent": citation.get("agent"),
+        "by": (citation.get("basis") or {}).get("by"),
+    }
+
+
+def _finished_found(found: list[dict], by_marker: dict[str, dict]) -> list[dict]:
+    """Disagreements the server found, with the sides its comparison gave.
+
+    Values within measurement tolerance share a side there (3.87 and 3.9 cm),
+    which equality alone would split. Only the server marks an item as its own:
+    the marker is taken off whatever the model sent before this.
+    """
+    shown: list[dict] = []
+
+    for item in found:
+        values = [
+            _source_of(
+                {
+                    name: value[name]
+                    for name in ("value", "unit", "date", "cite", "side")
+                    if value.get(name) is not None
+                },
+                by_marker[value["cite"]],
+            )
+            for value in item.get("values") or []
+            if isinstance(value, dict) and value.get("cite") in by_marker
+        ]
+
+        if len({value.get("side") for value in values}) < 2:
+            continue
+
+        entry = {
+            name: item[name]
+            for name in ("attribute", "severity", "rationale", "preferred")
+            if item.get(name) is not None
+        }
         shown.append({**entry, "values": values})
 
     return shown

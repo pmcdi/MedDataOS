@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 
 from meddataos.core.verifier import Answer, Contract, discrepancies, schema, support
 from meddataos.core.verifier.paths import path_key
+from meddataos.server import facts
 from meddataos.server.case import case
 from meddataos.server.state import log, short_session, state
 
@@ -188,6 +189,12 @@ def known(session_id: str) -> frozenset[str]:
     return frozenset(state.findings.get(session_id) or {})
 
 
+def said(session_id: str) -> dict[str, str]:
+    """What each finding's agent wrote for it, by finding id."""
+    store = state.findings.get(session_id) or {}
+    return {finding_id: finding.text for finding_id, finding in store.items()}
+
+
 def cites(text: str) -> bool:
     """Whether a reply is the citation JSON."""
     return _cited(text) is not None
@@ -207,6 +214,7 @@ def accept(
     *,
     background: bool = False,
     supported: support.Support | None = None,
+    facts_under: facts.FactsUnder | None = None,
 ) -> dict:
     """Keep each usable citation as a finding and return what the router is told.
 
@@ -214,13 +222,19 @@ def accept(
     that reply with its markers renamed to finding ids. ``background`` says the
     reply is about reference material, which has no citation to keep.
     ``supported`` is what the judge said of its quotes; a kept finding carries
-    its verdict.
+    its verdict. ``facts_under`` finds the ledger facts behind a quote: with it,
+    the router is told what the new findings disagree with (``disagreements``).
     """
     result: dict = {"status": "ok", "name": f"consult_{specialist}", "result": text}
     parsed = _cited(text)
 
     if parsed is not None and session_id in state.pending:
         _keep(session_id, specialist, reply, parsed, verdict, result, supported)
+        kept = [item["id"] for item in result.get("findings") or []]
+        said = disagreements(session_id, facts_under, kept) if kept else []
+
+        if said:
+            result["disagreements"] = said
     elif parsed is None and background:
         result["background"] = True
     elif parsed is None:
@@ -528,6 +542,113 @@ def _response_object(text: str) -> dict | None:
         return parsed
 
     return None
+
+
+# ---------------------------------------------------------------------------
+# What the sources disagree on, found by the server
+# ---------------------------------------------------------------------------
+
+
+def _held_citations(session_id: str) -> list[dict]:
+    store = state.findings.get(session_id) or {}
+    return [finding.citation for finding in store.values()]
+
+
+def _own_citations(session_id: str, citations: list) -> list[dict]:
+    """The router's own citations, filled in from their reads as the page gets them.
+
+    A finding's copy is left out: the store holds the one that was checked.
+    """
+    store = state.findings.get(session_id) or {}
+    calls = state.calls.get(session_id) or {}
+    found: list[dict] = []
+
+    for item in citations:
+        if not isinstance(item, dict) or "finding" in item:
+            continue
+
+        token = item.get("cite")
+
+        if token in store or not isinstance(token, str):
+            continue
+
+        call = calls.get(token)
+
+        if isinstance(call, dict):
+            filled = copy.deepcopy(item)
+            Contract.apply(filled, call)
+            found.append(filled)
+
+    return found
+
+
+def disagreements(
+    session_id: str, facts_under: facts.FactsUnder | None, ids: list[str]
+) -> list[dict]:
+    """What the held findings disagree on that involves one of ``ids``.
+
+    The router is told this with an agent's findings, so it can say in its answer
+    which value it prefers and why.
+    """
+    wanted = set(ids)
+    found = facts.from_citations(_held_citations(session_id), facts_under)
+    return [
+        {
+            "attribute": item["attribute"],
+            "values": [
+                {"value": value["value"], "cite": value["cite"]}
+                for value in item["values"]
+            ],
+            "preferred": item["preferred"],
+            "rationale": item["rationale"],
+        }
+        for item in found.discrepancies()
+        if wanted & {value["cite"] for value in item["values"]}
+    ]
+
+
+def with_disagreements(
+    session_id: str, text: str, facts_under: facts.FactsUnder | None
+) -> str:
+    """The answer with what its sources disagree on, as the server found it.
+
+    Compared are the facts behind every checked citation of the question: the
+    agents' findings, cited or not, and the router's own reads. A disagreement on
+    an attribute the router already gave is left as the router gave it. One
+    naming a finding the answer does not cite brings that finding's citation,
+    so the page can open each side.
+    """
+    parsed = _response_object(text)
+
+    if parsed is None or not isinstance(parsed.get("citations"), list):
+        return text
+
+    sent = parsed.get("discrepancies")
+    own = (
+        [item for item in sent if isinstance(item, dict)]
+        if isinstance(sent, list)
+        else []
+    )
+
+    # Only the server's own carry it: the page keeps their sides as they are.
+    for item in own:
+        item.pop("by", None)
+
+    given = {facts.canonical_key(str(item.get("attribute") or "")) for item in own}
+    compared = _held_citations(session_id) + _own_citations(
+        session_id, parsed["citations"]
+    )
+    added = [
+        {**item, "by": "server"}
+        for item in facts.from_citations(compared, facts_under).discrepancies()
+        if item["attribute"] not in given
+    ]
+
+    if not added:
+        return json.dumps(parsed, ensure_ascii=False) if own else text
+
+    parsed["discrepancies"] = own + added
+    return splice(session_id, json.dumps(parsed, ensure_ascii=False))
 
 
 def finish_discrepancies(text: str) -> str:

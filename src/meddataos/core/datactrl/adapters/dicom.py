@@ -762,7 +762,44 @@ class DicomAdapter:
 def _series_metadata(adapter: DicomAdapter, ref: ResourceRef) -> dict[str, Any]:
     series_uid = _series_uid(ref.id)
     crawler_meta = _safe_series_info(adapter._require_crawler(), series_uid)
+
+    if "PatientSex" not in ref.meta:
+        ref.meta["PatientSex"] = _header_sex(adapter._root, ref.path)
+
     return merged_series_metadata(ref.meta, crawler_meta)
+
+
+def _header_sex(root: Path | None, folder: str) -> str | None:
+    """PatientSex from the header of the series' first file; the crawl lacks it.
+
+    Read once per series, without pixel data. Only M, F and O are kept: a
+    de-identified header may hold anything else, or nothing.
+    """
+    if root is None:
+        return None
+
+    import pydicom
+
+    series_dir = root / folder
+
+    if not series_dir.is_dir():
+        return None
+
+    for path in sorted(series_dir.iterdir()):
+        if not path.is_file():
+            continue
+
+        try:
+            header = pydicom.dcmread(
+                str(path), stop_before_pixels=True, specific_tags=["PatientSex"]
+            )
+        except Exception:  # noqa: BLE001 - not a DICOM file; try the next one
+            continue
+
+        value = str(header.get("PatientSex") or "").strip().upper()
+        return value if value in {"M", "F", "O"} else None
+
+    return None
 
 
 def _series_label(

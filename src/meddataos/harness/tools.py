@@ -245,6 +245,11 @@ class HarnessTools:
             part for part in (catalog(self.router_skills()), REFERENCE_GUIDANCE) if part
         )
 
+    def tool_digest(self, name: str) -> str:
+        """The hash of an MCP tool's definition as listed; empty for other tools."""
+        found = self.mcp.tools.get(name)
+        return found.digest if found is not None else ""
+
     def run(
         self,
         name: str,

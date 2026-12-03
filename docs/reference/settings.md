@@ -29,6 +29,7 @@ Settings are environment variables, read from `.env` at the repository root when
 | `HARNESS_MCP_LOCAL` | `configs/mcp.local.json` | Local-scope MCP registrations. |
 | `HARNESS_CACHE` | `.cache/harness` | Session workspaces, the reference index, the notes ledger, MCP approvals and pinned tools. |
 | `HARNESS_LEDGER` | `on` | `off` skips building the notes ledger; its tools are then not offered. |
+| `HARNESS_QUOTE_NUMBERS` | `log` | Whether a sentence citing a note may give numbers and dates its quotes do not hold. `log` delivers the answer and keeps what would have been refused with the run, under `warnings`; `enforce` sends it back; `off` does neither. [Cited answers](../concepts/citations.md#what-gets-checked). |
 | `HARNESS_SUPPORT_CHECK` | `on` | `off` stops the harness model from judging whether each quoted passage supports the sentence that cites it. The deterministic checks still run. [Cited answers](../concepts/citations.md#quotes-that-do-not-say-what-the-sentence-says). |
 
 ## Sandbox
