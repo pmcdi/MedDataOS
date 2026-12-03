@@ -22,6 +22,7 @@ run. The container has no network as well.
 from __future__ import annotations
 
 import json
+import multiprocessing
 import os
 import tempfile
 import time
@@ -46,18 +47,39 @@ def _private_home() -> None:
     home.mkdir(parents=True, exist_ok=True)
     os.environ["TOTALSEG_HOME_DIR"] = str(home)
 
-    config_file = home / "config.json"
-    config = json.loads(config_file.read_text()) if config_file.exists() else {}
-    # The disclaimer key only stops the notice; send_usage_stats stops the sending.
-    config.update({"send_usage_stats": False, "statistics_disclaimer_shown": True})
-    config.setdefault("totalseg_id", "meddataos")
-    config.setdefault("prediction_counter", 0)
-    config_file.write_text(json.dumps(config, indent=4))
+    # TotalSegmentator's worker processes import this module again. The parent
+    # has written the config by then, and a worker that rewrote it could empty
+    # it while another worker read it, which stopped the segmentation.
+    if multiprocessing.parent_process() is None:
+        _write_config(home / "config.json")
 
     if "TOTALSEG_WEIGHTS_PATH" not in os.environ:
         os.environ["TOTALSEG_WEIGHTS_PATH"] = str(
             Path.home() / ".totalsegmentator" / "nnunet" / "results"
         )
+
+
+def _write_config(config_file: Path) -> None:
+    """Turn usage statistics off in TotalSegmentator's config, in one step.
+
+    The file is replaced whole, so a reader sees the old file or the new one,
+    never an empty one. A config that does not parse is started afresh.
+    """
+    try:
+        config = json.loads(config_file.read_text())
+    except (OSError, ValueError):
+        config = {}
+
+    if not isinstance(config, dict):
+        config = {}
+
+    # The disclaimer key only stops the notice; send_usage_stats stops the sending.
+    config.update({"send_usage_stats": False, "statistics_disclaimer_shown": True})
+    config.setdefault("totalseg_id", "meddataos")
+    config.setdefault("prediction_counter", 0)
+    written = config_file.with_name(f"{config_file.name}.{os.getpid()}.tmp")
+    written.write_text(json.dumps(config, indent=4))
+    os.replace(written, config_file)
 
 
 _private_home()
