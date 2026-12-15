@@ -48,21 +48,21 @@ cp .env.example .env
 
 If your deployment refuses function tools on chat completions (some Azure reasoning deployments do), also set `HARNESS_MODEL_API=responses`. [Connect a model](guides/models.md) has the details.
 
-## 3. Open the sample case
+## 3. Add the sample patient
 
 ```bash
-pixi run serve evals/cases/SYN-EVAL-01
+pixi run serve
 ```
 
-`SYN-EVAL-01` is a made-up hepatology patient: one clinic note, a lab table and a vitals table. The server prints what it found and a URL:
+MedDataOS starts with no patients and prints a URL:
 
 ```text
-Discovered 3 resources (notes=1, tables=2, dicom=0, unknown=0)
-...
-Web UI: http://127.0.0.1:8080/?patient=SYN-EVAL-01
+Web UI: http://127.0.0.1:8080/
 ```
 
-Open that URL.
+Open it and press **+** beside **Patients** on the left. Give the full path of the sample patient, `/path/to/MedDataOS/evals/cases/SYN-EVAL-01`, and press **Add**. The name fills in from the folder; change it if you like. The folder is read where it is, not copied. Then click `SYN-EVAL-01` in the sidebar; opening a patient for the first time takes a few seconds.
+
+`SYN-EVAL-01` is a made-up hepatology patient: one clinic note, a lab table and a vitals table. MedDataOS remembers the patients you add, in [`.meddataos/`](reference/storage.md#the-project).
 
 ## 4. Ask a question
 

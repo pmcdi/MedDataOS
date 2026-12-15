@@ -1,6 +1,6 @@
 # MedDataOS
 
-MedDataOS answers questions about one patient's files. Point it at a folder of clinical notes, lab tables and DICOM studies, open the page, and ask. Each answer cites the files it used, and the server checks every citation against what was actually read before you see it: a quote must be in the note, a lab value must be the cell it names, a number must be one the read returned.
+MedDataOS answers questions about one patient's files. Open the page, add a patient's folder of clinical notes, lab tables and DICOM studies, and ask. Each answer cites the files it used, and the server checks every citation against what was actually read before you see it: a quote must be in the note, a lab value must be the cell it names, a number must be one the read returned.
 
 Everything runs locally. The model can be Azure OpenAI, OpenAI, or a local OpenAI-compatible server.
 
@@ -11,10 +11,10 @@ You need [pixi](https://pixi.sh) and a model that takes function tools.
 ```bash
 pixi install
 cp .env.example .env        # then set AZURE_OPENAI_* or OPENAI_*
-pixi run serve evals/cases/SYN-EVAL-01
+pixi run serve
 ```
 
-Open the URL it prints and ask "What was the highest AFP and when was it drawn?". [Get started](docs/getting-started.md) walks through it, including what to expect.
+Open the URL it prints, add the sample patient by its full path (`<this repository>/evals/cases/SYN-EVAL-01`), open it and ask "What was the highest AFP and when was it drawn?". [Get started](docs/getting-started.md) walks through it, including what to expect.
 
 ## Documentation
 

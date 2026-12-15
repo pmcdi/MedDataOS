@@ -1,6 +1,26 @@
 # Storage
 
-Chats, pins, review checklists, and audit runs for the opened folder are stored in SQLite. The path is `data/cases/<hash>/store.db`, where `<hash>` is the first 16 hex characters of the SHA-256 of the resolved case path. `data/` is gitignored. The database holds question text and answers, so treat it as patient data.
+## The project
+
+`pixi run serve` keeps everything in `.meddataos/` in the current folder (the repository root under pixi), or in the folder named by `--project` or `MEDDATAOS_PROJECT`:
+
+| Path | What it holds |
+|---|---|
+| `patients.json` | Each patient's id, name and where their folder is. |
+| `patients/<id>/store/` | Chats, pins, reviews, audit runs and tables attached to a question. |
+| `patients/<id>/cache/` | Notes ledger, workspaces and reference index. Rebuilt when deleted; the ledger costs model calls. |
+| `uploads/<id>/` | Patient folders sent from a browser. |
+| `logs/<id>.log` | Output of that patient's server. |
+
+A patient added by path is read where it is. MedDataOS writes nothing in a patient's folder. Treat `.meddataos/` as patient data: it is closed to other users of the machine and ignored by git.
+
+The id is the folder's name, with a number when another patient has it (`P001-2`). It is the patient's address on the page and never changes. The name is what the page shows; change it with **⋯** beside the patient in the sidebar. MedDataOS does not send the name to the model, which does see the folder's name.
+
+**Remove**, also under **⋯**, takes a patient off the list and leaves their folder, uploaded copy and chats where they are. Add the same folder again to bring the chats back or start fresh. To delete the data as well, remove the patient, then delete `patients/<id>/`, `logs/<id>.log` and, if they were uploaded, `uploads/<id>/`.
+
+## Chats
+
+Chats, pins, review checklists, and audit runs for one patient are stored in SQLite, at `<store>/<hash>/store.db`, where `<hash>` is the first 16 hex characters of the SHA-256 of the resolved case path. `<store>` is `patients/<id>/store` in the project. With `pixi run serve <folder>` it is `data/cases`; chats saved there are copied into the project the first time the same folder is opened in a project. The database holds question text and answers, so treat it as patient data.
 
 A leftover `store.json` in that folder is imported once, then renamed `store.json.bak`.
 
@@ -40,6 +60,6 @@ Both accept `limit` (default 100, maximum 500).
 From the shell, the same rows are in `audit_runs`:
 
 ```bash
-sqlite3 data/cases/<hash>/store.db \
+sqlite3 .meddataos/patients/<id>/store/<hash>/store.db \
   "SELECT run_id, outcome, started_at, question FROM audit_runs ORDER BY started_at DESC LIMIT 10;"
 ```

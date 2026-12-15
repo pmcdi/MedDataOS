@@ -27,7 +27,8 @@ Settings are environment variables, read from `.env` at the repository root when
 | `HARNESS_MCP_USER` | `~/.meddataos/mcp.json` | User-scope MCP registrations. [MCP registration](mcp-registration.md). |
 | `HARNESS_MCP_PROJECT` | `configs/mcp.json` | Project-scope MCP registrations. |
 | `HARNESS_MCP_LOCAL` | `configs/mcp.local.json` | Local-scope MCP registrations. |
-| `HARNESS_CACHE` | `.cache/harness` | Session workspaces, the reference index, the notes ledger, MCP approvals and pinned tools. |
+| `HARNESS_CACHE` | per patient, in the [project](storage.md#the-project) | Session workspaces, the reference index and the notes ledger. `.cache/harness` with `serve <folder>`. |
+| `HARNESS_MCP_TRUST` | `.cache/harness/mcp_trust.json` | MCP approvals and pinned tools, shared by every patient. |
 | `HARNESS_LEDGER` | `on` | `off` skips building the notes ledger; its tools are then not offered. |
 | `HARNESS_SUPPORT_CHECK` | `on` | `off` stops the harness model from judging whether each quoted passage supports the sentence that cites it. The deterministic checks still run. [Cited answers](../concepts/citations.md#quotes-that-do-not-say-what-the-sentence-says). |
 
@@ -67,19 +68,33 @@ Used only with `--agent-url`.
 |---|---|---|
 | `HOST` | `127.0.0.1` | Address the page binds to. |
 | `PORT` | `8080` | Port the page binds to. |
-| `MEDDATAOS_STORE` | `data/cases` | Where chats, pins, reviews and audit runs are saved. [Storage](storage.md). |
+| `MEDDATAOS_PROJECT` | current folder | Folder whose `.meddataos/` keeps the patients. `--project` overrides it. [Storage](storage.md#the-project). |
+| `MEDDATAOS_STORE` | per patient, in the project | Where chats, pins, reviews and audit runs are saved. `data/cases` with `serve <folder>`. |
 | `MEDDATA_CASES` | `data` | Where the eval runner looks for real cases. |
+
+## Patient list
+
+Used by `pixi run serve` without a folder. [Serving other people](../guides/test-server.md).
+
+| Variable | Default | What it does |
+|---|---|---|
+| `GATEWAY_USER` | `tester` | User name the page asks for. |
+| `GATEWAY_PASSWORD` | | Password the page asks for. Without it only this machine is served; with it, patients are added by upload only. |
+| `GATEWAY_FIRST_PORT` | `9100` | Local port of the first patient's server; the others follow. |
+| `GATEWAY_MAX_UPLOAD_GB` | `10` | The most one patient's upload may hold. |
 
 ## Command line
 
 ```bash
-pixi run serve <folder>                      # harness mode
-pixi run serve <folder> --agent-url <url>    # an external agent instead
+pixi run serve                               # every patient you added; + adds more
+pixi run serve --project <folder>            # keep them in another folder's .meddataos/
+pixi run serve <folder>                      # open one case folder on its own
+pixi run serve --agent-url <url>             # an external agent instead of the harness
 ```
 
 | Task | What it does |
 |---|---|
-| `pixi run serve` | Open a case and serve the page. |
+| `pixi run serve` | Open the page with your patients, or one case folder when given. |
 | `pixi run agent` | Run the example external agent. |
 | `pixi run eval` | Run the evals. [Guide](../guides/evals.md). |
 | `pixi run mcp` | Register, list, inspect, remove and trust MCP servers. [MCP registration](mcp-registration.md). |

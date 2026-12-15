@@ -48,4 +48,4 @@ The model can cite a number a script printed as a derived value; the server chec
 
 ## Workspaces
 
-Each conversation has a workspace under `.cache/harness/workspaces/<session>/` (or under `HARNESS_CACHE`). Fetched volumes are saved there directly, up to 512 × 512 × 1024 voxels. Workspaces hold data derived from the case and are not deleted automatically yet; remove old ones when you no longer need them.
+Each conversation has a workspace under `.meddataos/patients/<id>/cache/workspaces/<session>/` (`.cache/harness/workspaces/` with `serve <folder>`, or under `HARNESS_CACHE`). Fetched volumes are saved there directly, up to 512 × 512 × 1024 voxels. Workspaces hold data derived from the case and are not deleted automatically yet; remove old ones when you no longer need them.

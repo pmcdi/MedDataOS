@@ -13,7 +13,7 @@ pixi run agent        # listens on http://127.0.0.1:8001/v1
 In another terminal:
 
 ```bash
-pixi run serve /path/to/folder --agent-url http://127.0.0.1:8001/v1
+pixi run serve --agent-url http://127.0.0.1:8001/v1
 ```
 
 The example agent uses the model in `.env` (`OPENAI_*`, or the Azure settings). It exits if neither is set.

@@ -5,20 +5,22 @@ The page is where you ask questions, check answers and keep notes on a case. Thi
 ## Open a case
 
 ```bash
-pixi run serve /path/to/folder
+pixi run serve
 ```
 
-Any folder works. The server walks it and sorts what it finds into clinical notes (text, PDF), tables (CSV, Excel) and DICOM series; nothing needs a particular layout or manifest. It prints how many of each it found, and lists anything it could not classify, so check that output when a file seems to be missing.
+The page is at the URL the server prints, `http://127.0.0.1:8080/` by default. `HOST` and `PORT` in `.env` change the address.
 
-One server opens one folder, and the page shows that folder as the only patient. To open another case, stop the server and start it on the other folder. Chats, pins and reviews are saved per folder and come back when you reopen it ([where they are stored](reference/storage.md)).
+Press **+** beside **Patients** to add one: type the path of their folder, which is then read where it is, or choose a folder to copy into the project. Click a patient in the sidebar to open them. The first time takes a few seconds.
 
-The page is at the URL the server prints, `http://127.0.0.1:8080/?patient=<folder name>` by default. `HOST` and `PORT` in `.env` change the address.
+Any folder works. The server walks it and sorts what it finds into clinical notes (text, PDF), tables (CSV, Excel) and DICOM series; nothing needs a particular layout or manifest. When a file seems to be missing, look in the patient's log, `.meddataos/logs/<id>.log`: it says how many of each were found and lists anything that could not be classified.
+
+Patients, chats, pins and reviews are kept between runs ([where they are stored](reference/storage.md)). `pixi run serve <folder>` opens one folder on its own, without the other patients.
 
 ## The sidebar
 
-The patient's name is the folder name until the model has read the files and filled in the patient card: name, age, sex, blood type, allergies and conditions. Hover the name to see the card and how many notes, tables and DICOM series the case holds.
+It lists your patients by the names you gave them. **⋯** beside a patient renames them or takes them off the list. Hover the open patient to see their card, filled in once the model has read the files (age, sex, blood type, allergies and conditions), and which kinds of data the case holds.
 
-Below it are the conversations for this case. **+ New** starts an empty one; each is named after its first question.
+Below the open patient are their conversations. **+ New** starts an empty one; each is named after its first question.
 
 ## Asking
 

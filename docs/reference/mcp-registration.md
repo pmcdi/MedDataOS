@@ -66,7 +66,7 @@ A path parameter is one the server's schema marks with `"format": "path"`, or wh
 
 ## Trust
 
-Two things are recorded in `$HARNESS_CACHE/mcp_trust.json`, per server:
+Two things are recorded in `.cache/harness/mcp_trust.json` (or the file `HARNESS_MCP_TRUST` names), per server:
 
 - **Approval**, for project servers only: a hash of the whole entry as you approved it with `pixi run mcp trust <name>`. Until then, and after any edit to the entry, the server's status is `awaiting approval`.
 - **Pinned tools**, for every server with `pin` on: a hash of each tool's description and schema, recorded on first connect. A difference refuses the server until `pixi run mcp trust <name>`.
