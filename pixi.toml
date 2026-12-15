@@ -20,7 +20,7 @@ dicom-sandbox = { features = ["dicom-sandbox"], no-default-feature = true }
 totalseg = { features = ["totalseg"], no-default-feature = true }
 
 [tasks]
-serve = { cmd = "python -m meddataos.server", description = "Serve one case with the harness: pixi run serve <case>" }
+serve = { cmd = "python -m meddataos.server", description = "Open MedDataOS and add patients from the page; pixi run serve <case> opens one folder" }
 agent = "python examples/agent.py"
 dicom-sandbox-install = { cmd = "pixi install -e dicom-sandbox", description = "Install the Python environment the harness sandbox mounts" }
 test = "pytest tests"

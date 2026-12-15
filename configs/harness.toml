@@ -1,4 +1,4 @@
-# Local overrides for agents (pixi run serve <case>).
+# Local overrides for agents (pixi run serve).
 # HARNESS_CONFIG points at another file instead of this one.
 #
 # An agent is agents/<name>.md: its role, the skills it carries, the tools it is

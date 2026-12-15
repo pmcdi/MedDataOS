@@ -1,4 +1,7 @@
-"""UI server: open one folder with datactrl and answer questions about it.
+"""UI server: the patient list, or one folder opened with datactrl.
+
+Without a folder it serves the project's patients (see ``gateway``), which starts
+this same server with a folder for each patient opened.
 
 Questions go to the model itself (the harness, the default), or to an external
 agent when --agent-url is given.
@@ -17,7 +20,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from meddataos.core.model import MODEL_APIS, settings_from_env
-from meddataos.server import dispatch, routes
+from meddataos.server import dispatch, gateway, routes
 from meddataos.server.state import APP_ROOT, state
 
 load_dotenv(APP_ROOT / ".env")
@@ -97,9 +100,20 @@ def log_launch(root: Path, shown: str, port: int) -> None:
 
 
 def main() -> None:
-    """Open the case folder and serve the page."""
+    """Serve the project's patients, or the one case folder given."""
     parser = argparse.ArgumentParser(description="MedDataOS")
-    parser.add_argument("folder", help="Case folder to open")
+    parser.add_argument(
+        "folder",
+        nargs="?",
+        help="Open this one case folder; without it, add patients from the page",
+    )
+    parser.add_argument(
+        "--project",
+        help=(
+            "Folder whose .meddataos/ keeps the patients and their chats "
+            "(default MEDDATAOS_PROJECT, else the current folder)"
+        ),
+    )
     parser.add_argument(
         "--agent-url",
         help=(
@@ -121,6 +135,9 @@ def main() -> None:
     if args.harness and args.agent_url:
         parser.error("pass --agent-url or --harness, not both")
 
+    if args.folder and args.project:
+        parser.error("pass a case folder or --project, not both")
+
     state.harness = not args.agent_url
     state.agent_url = (args.agent_url or "").rstrip("/") or None
     api = settings_from_env().api
@@ -131,6 +148,12 @@ def main() -> None:
         raise SystemExit(
             f"HARNESS_MODEL_API={api!r} is not known; use {' or '.join(MODEL_APIS)}"
         )
+
+    if not args.folder:
+        project = args.project or os.getenv("MEDDATAOS_PROJECT") or "."
+        gateway.run(Path(project), state.agent_url)
+        return
+
     root = state.open(args.folder)
     app.mount("/case", StaticFiles(directory=str(root)), name="case")
 

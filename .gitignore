@@ -78,6 +78,7 @@ Thumbs.db
 
 # Local uploads and per-case chat/pin/review stores may contain patient data
 data/
+.meddataos/
 
 # local instructions
 CLAUDE.md

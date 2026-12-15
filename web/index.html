@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>MedDataOS - Medical Data Operating System</title>
-    <link rel="stylesheet" href="/static/style.css?v=79">
+    <link rel="stylesheet" href="static/style.css?v=82">
 </head>
 <body>
     <div class="container">
@@ -24,9 +24,9 @@
                 </div>
                 <div class="header-right">
                     <div class="partner-logos">
-                        <img class="partner-logo-uw" src="/static/logos/uwaterloo.png" alt="University of Waterloo">
+                        <img class="partner-logo-uw" src="static/logos/uwaterloo.png" alt="University of Waterloo">
                         <span class="partner-divider"></span>
-                        <img class="partner-logo-uhn" src="/static/logos/uhn-research.png" alt="UHN Research">
+                        <img class="partner-logo-uhn" src="static/logos/uhn-research.png" alt="UHN Research">
                         <span class="partner-divider"></span>
                     </div>
                     <div class="connection-indicator">
@@ -44,7 +44,9 @@
             <aside class="sidebar" id="sidebar">
                 <div class="sidebar-header">
                     <span class="sidebar-title">Patients</span>
+                    <button type="button" class="btn-add-patient" id="add-patient-btn" title="Add a patient" aria-label="Add a patient" hidden>+</button>
                 </div>
+                <p class="sidebar-message" id="sidebar-message" role="status"></p>
                 <div class="sidebar-content" id="sidebar-content">
                     <!-- Patient list rendered by JS -->
                 </div>
@@ -125,11 +127,59 @@
         <div class="modal-footer" id="modal-footer"></div>
     </div>
 
+    <!-- Add a patient to the project (patients.js) -->
+    <dialog class="patient-dialog" id="add-patient-dialog" aria-labelledby="add-patient-title">
+        <form id="add-patient-form">
+            <h2 id="add-patient-title">Add a patient</h2>
+            <p class="dialog-note">One folder of notes, lab tables and DICOM studies. Asking about a patient sends parts of their files to the AI model.
+                <span id="add-shared-note">Everyone with this login can open the patients you add. Only add data you are allowed to share this way.</span></p>
+            <div id="add-path-row">
+                <label for="add-path">Folder on this computer, read where it is</label>
+                <input type="text" id="add-path" placeholder="/path/to/patient" spellcheck="false" autocomplete="off">
+                <p class="dialog-note">or copy one into the project:</p>
+            </div>
+            <input type="file" id="add-folder" webkitdirectory multiple hidden>
+            <button type="button" class="btn-dialog" id="add-choose">Choose folder…</button>
+            <p class="dialog-note" id="add-chosen"></p>
+            <label for="add-name">Name shown here, not sent to the AI model</label>
+            <input type="text" id="add-name" maxlength="100" autocomplete="off">
+            <progress id="add-progress" hidden></progress>
+            <p class="dialog-message" role="status"></p>
+            <div class="dialog-actions">
+                <button type="button" class="btn-dialog" id="add-cancel">Cancel</button>
+                <span id="add-earlier" hidden>
+                    <button type="button" class="btn-dialog" id="add-fresh">Start fresh</button>
+                    <button type="button" class="btn-dialog primary" id="add-restore">Bring back with chats</button>
+                </span>
+                <button class="btn-dialog primary" id="add-submit">Add</button>
+            </div>
+        </form>
+    </dialog>
+
+    <!-- Rename or remove a patient -->
+    <dialog class="patient-dialog" id="edit-patient-dialog" aria-labelledby="edit-patient-title">
+        <form id="edit-patient-form">
+            <h2 id="edit-patient-title">Patient</h2>
+            <label for="edit-name">Name shown here, not sent to the AI model</label>
+            <input type="text" id="edit-name" maxlength="100" autocomplete="off">
+            <p class="dialog-note" id="edit-folder"></p>
+            <p class="dialog-note">Removing takes the patient off the list. Their files and chats are kept; add the folder again to bring them back.</p>
+            <p class="dialog-message" role="status"></p>
+            <div class="dialog-actions">
+                <button type="button" class="btn-dialog danger" id="edit-remove">Remove</button>
+                <button type="button" class="btn-dialog" id="edit-cancel">Cancel</button>
+                <button class="btn-dialog primary">Save</button>
+            </div>
+        </form>
+    </dialog>
+
     <!-- Markdown rendering -->
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
 
-    <script src="/static/evidence.js?v=3"></script>
-    <script src="/static/app.js?v=90"></script>
+    <script src="static/base.js?v=1"></script>
+    <script src="static/evidence.js?v=4"></script>
+    <script src="static/patients.js?v=2"></script>
+    <script src="static/app.js?v=94"></script>
 </body>
 </html>

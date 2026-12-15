@@ -72,7 +72,7 @@ function dicomPreviewSrc(citation, preview) {
         if (preview.overlay) params.set('overlay', 'true');
         if (preview.roi) params.set('roi', preview.roi);
     }
-    return '/api/dicom/preview?' + params.toString();
+    return APP_BASE + '/api/dicom/preview?' + params.toString();
 }
 
 function dicomCaption(preview) {
@@ -198,25 +198,38 @@ function renderDicomMeta(citation, scope) {
     return body ? `<div class="dicom-meta-sheet">${body}</div>` : '';
 }
 
+// The user's own name for a patient goes before one the model found in the files.
+function useGivenName(patient) {
+    const row = openProjectPatient();
+    if (row) patient.name = row.name;
+    return patient;
+}
+
 async function loadPatients() {
     try {
-        const res = await fetch('/api/patients');
+        const res = await fetch(APP_BASE + '/api/patients');
         patients = await res.json();
+        patients.forEach(useGivenName);
         renderPatientList();
 
         // Auto-expand the requested patient, or the first case returned by the server.
         const urlPatientId = new URLSearchParams(window.location.search).get('patient') || patients[0]?.id;
         const targetPatient = document.querySelector(`.sidebar-patient[data-patient-id="${urlPatientId}"]`)
-            || document.querySelector('.sidebar-patient');
+            || document.querySelector('.sidebar-patient[data-patient-id]');
         if (targetPatient) {
             await togglePatient(targetPatient);
             const firstConvo = targetPatient.querySelector('.conversation-item');
             if (firstConvo) {
                 await switchConversation(firstConvo.dataset.patientId, firstConvo.dataset.sessionId);
+            } else {
+                // Without one, a question would go out under the session of the
+                // patient opened before, and its chat would belong to nobody.
+                await createNewConversation(targetPatient.dataset.patientId);
             }
         }
     } catch (e) {
         console.error('Failed to load patients:', e);
+        renderPatientList();  // the other patients can still be opened
     }
 }
 
@@ -306,34 +319,48 @@ function hidePatientTooltip() {
     }, 150);
 }
 
+// The open case among the project's patients, or on its own without a project.
 function renderPatientList() {
     sidebarContent.innerHTML = '';
-    patients.forEach(p => {
-        patientDataMap[p.id] = p;
-        const div = document.createElement('div');
-        div.className = 'sidebar-patient';
-        div.dataset.patientId = p.id;
-        div.dataset.patientName = p.name;
 
-        div.innerHTML = `
-            <div class="sidebar-patient-header">
-                <span class="sidebar-patient-arrow">▶</span>
-                <span class="sidebar-patient-name">${escapeHtml(p.name)}</span>
-                <span class="sidebar-patient-meta">${escapeHtml(patientMeta(p))}</span>
-            </div>
-            <div class="sidebar-patient-body">
-                <div class="conversation-list"></div>
-                <button class="btn-new-conversation" data-patient-id="${p.id}">+ New</button>
-            </div>
-        `;
+    if (!projectPatients) {
+        patients.forEach(p => sidebarContent.appendChild(openPatientElement(p)));
+        return;
+    }
 
-        // Tooltip hover handlers
-        const header = div.querySelector('.sidebar-patient-header');
-        header.addEventListener('mouseenter', () => showPatientTooltip(header, patientDataMap[p.id]));
-        header.addEventListener('mouseleave', hidePatientTooltip);
-
-        sidebarContent.appendChild(div);
+    projectPatients.forEach(row => {
+        const isOpen = row.id === openProjectId && patients.length > 0;
+        const element = isOpen ? openPatientElement(patients[0]) : closedPatientElement(row);
+        if (isOpen) addEditButton(element.querySelector('.sidebar-patient-header'), row);
+        sidebarContent.appendChild(element);
     });
+}
+
+function openPatientElement(p) {
+    patientDataMap[p.id] = p;
+    const div = document.createElement('div');
+    div.className = 'sidebar-patient';
+    div.dataset.patientId = p.id;
+    div.dataset.patientName = p.name;
+
+    div.innerHTML = `
+        <div class="sidebar-patient-header">
+            <span class="sidebar-patient-arrow">▶</span>
+            <span class="sidebar-patient-name">${escapeHtml(p.name)}</span>
+            <span class="sidebar-patient-meta">${escapeHtml(patientMeta(p))}</span>
+        </div>
+        <div class="sidebar-patient-body">
+            <div class="conversation-list"></div>
+            <button class="btn-new-conversation" data-patient-id="${p.id}">+ New</button>
+        </div>
+    `;
+
+    // Tooltip hover handlers
+    const header = div.querySelector('.sidebar-patient-header');
+    header.addEventListener('mouseenter', () => showPatientTooltip(header, patientDataMap[p.id]));
+    header.addEventListener('mouseleave', hidePatientTooltip);
+
+    return div;
 }
 
 function patientMeta(p) {
@@ -375,7 +402,7 @@ function toggleInsights() {
 
 async function fetchPins(patientId) {
     try {
-        const res = await fetch(`/api/patients/${patientId}/pins`);
+        const res = await fetch(`${APP_BASE}/api/patients/${patientId}/pins`);
         patientPins[patientId] = await res.json();
     } catch (e) {
         console.error('Failed to fetch pins:', e);
@@ -385,7 +412,7 @@ async function fetchPins(patientId) {
 
 async function fetchReviews(patientId) {
     try {
-        const res = await fetch(`/api/patients/${patientId}/reviews`);
+        const res = await fetch(`${APP_BASE}/api/patients/${patientId}/reviews`);
         if (res.ok) patientReviews[patientId] = await res.json();
         else patientReviews[patientId] = {};
     } catch (e) {
@@ -398,7 +425,7 @@ async function addPin(patientId, pinData) {
     try {
         const body = { ...pinData };
         if (body.type === 'citation') body.query = lastUserQuery;
-        await fetch(`/api/patients/${patientId}/pins`, {
+        await fetch(`${APP_BASE}/api/patients/${patientId}/pins`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
@@ -413,7 +440,7 @@ async function addPin(patientId, pinData) {
 
 async function removePin(patientId, pinId) {
     try {
-        await fetch(`/api/patients/${patientId}/pins/${pinId}`, { method: 'DELETE' });
+        await fetch(`${APP_BASE}/api/patients/${patientId}/pins/${pinId}`, { method: 'DELETE' });
         await fetchPins(patientId);
         renderInsightsPanel();
         highlightPinnedText();
@@ -496,7 +523,7 @@ function buildPinPreview(citation) {
     const type = getCitationType(citation.file);
     if (type === 'image') {
         const isSvg = citation.file.endsWith('.svg');
-        return `<div class="pinned-card-preview"><img src="${citation.web_path}" alt="" style="${isSvg ? 'background:#f8f5f0;object-fit:contain;' : ''}"></div>`;
+        return `<div class="pinned-card-preview"><img src="${APP_BASE}${citation.web_path}" alt="" style="${isSvg ? 'background:#f8f5f0;object-fit:contain;' : ''}"></div>`;
     }
     const typeLabels = { video: 'Video', audio: 'Audio', csv: 'Table', text: 'Text' };
     const label = typeLabels[type] || 'Data';
@@ -663,7 +690,7 @@ async function togglePatient(patientEl) {
 
 async function loadConversations(patientId, patientEl) {
     try {
-        const res = await fetch(`/api/patients/${patientId}/conversations`);
+        const res = await fetch(`${APP_BASE}/api/patients/${patientId}/conversations`);
         const convos = await res.json();
         const listEl = patientEl.querySelector('.conversation-list');
         listEl.innerHTML = '';
@@ -715,7 +742,7 @@ async function switchConversation(patientId, sid) {
     let waiting = false;
     let live = null;
     try {
-        const res = await fetch(`/api/session/${sid}`);
+        const res = await fetch(`${APP_BASE}/api/session/${sid}`);
         const data = await res.json();
         if (data.status === 'success' && data.history) {
             data.history.forEach(msg => {
@@ -740,7 +767,7 @@ const timelineStrip = document.getElementById('timeline-strip');
 async function loadTimeline(patientId) {
     patientTimeline = null;
     try {
-        const res = await fetch(`/api/patients/${encodeURIComponent(patientId)}/timeline`);
+        const res = await fetch(`${APP_BASE}/api/patients/${encodeURIComponent(patientId)}/timeline`);
         if (res.ok) patientTimeline = await res.json();
     } catch (e) {
         console.error('Failed to load timeline:', e);
@@ -786,7 +813,7 @@ if (timelineStrip) {
 // ─── Sidebar: Create New Conversation ───────────────────────
 async function createNewConversation(patientId) {
     try {
-        const res = await fetch(`/api/patients/${patientId}/conversations`, { method: 'POST' });
+        const res = await fetch(`${APP_BASE}/api/patients/${patientId}/conversations`, { method: 'POST' });
         const data = await res.json();
         // Refresh conversation list
         const patientEl = document.querySelector(`.sidebar-patient[data-patient-id="${patientId}"]`);
@@ -829,7 +856,8 @@ sidebarContent.addEventListener('click', async (e) => {
     const header = e.target.closest('.sidebar-patient-header');
     if (header) {
         const patientEl = header.closest('.sidebar-patient');
-        await togglePatient(patientEl);
+        // Only the open case has chats to show; the others are links (patients.js).
+        if (patientEl.dataset.patientId) await togglePatient(patientEl);
     }
 });
 
@@ -838,7 +866,7 @@ sidebarToggle.addEventListener('click', toggleSidebar);
 // Connect to WebSocket
 function connectWebSocket() {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/ws`;
+    const wsUrl = `${protocol}//${window.location.host}${APP_BASE}/ws`;
 
     ws = new WebSocket(wsUrl);
 
@@ -875,6 +903,7 @@ function handleWebSocketMessage(data) {
     }
 
     if (data.type === 'patient' && data.patient) {
+        useGivenName(data.patient);
         updatePatient(data.patient);
         return;
     }
@@ -944,7 +973,7 @@ async function exportSessionAudit() {
     exportAuditBtn.disabled = true;
 
     try {
-        const res = await fetch(`/api/session/${encodeURIComponent(sessionId)}/audit`);
+        const res = await fetch(`${APP_BASE}/api/session/${encodeURIComponent(sessionId)}/audit`);
         const data = await res.json();
 
         if (!res.ok || data.status !== 'success') {
@@ -1221,7 +1250,7 @@ function renderNotesConflicts(conflicts, compact = false) {
 async function loadNoteSpan(url, container) {
     container.innerHTML = '<div class="modal-loading">Loading\u2026</div>';
     try {
-        const res = await fetch(url);
+        const res = await fetch(APP_BASE + url);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || res.statusText);
         const { start, end } = data.highlight;
@@ -1316,11 +1345,11 @@ async function showCitationPopup(anchor, citation) {
         contentHTML = `<img class="card-image dicom-preview" src="${dicomPreviewSrc(citation, dicomPreview)}" alt="${escapeHtml(agentLabel)}">`;
     } else if (type === 'image') {
         const isSvg = citation.file.endsWith('.svg');
-        contentHTML = `<img class="card-image${isSvg ? ' card-image-svg' : ''}" src="${citation.web_path}" alt="${escapeHtml(agentLabel)}">`;
+        contentHTML = `<img class="card-image${isSvg ? ' card-image-svg' : ''}" src="${APP_BASE}${citation.web_path}" alt="${escapeHtml(agentLabel)}">`;
     } else if (type === 'video') {
-        contentHTML = `<video class="card-video" src="${citation.web_path}" controls></video>`;
+        contentHTML = `<video class="card-video" src="${APP_BASE}${citation.web_path}" controls></video>`;
     } else if (type === 'audio') {
-        contentHTML = `<div class="card-audio-wrap"><audio class="card-audio" src="${citation.web_path}" controls></audio></div>`;
+        contentHTML = `<div class="card-audio-wrap"><audio class="card-audio" src="${APP_BASE}${citation.web_path}" controls></audio></div>`;
     } else if (MedEvidence.seriesOf(citation)) {
         // The series the server recorded for this call, with the cited points marked.
         contentHTML = MedEvidence.seriesBlock(citation, [], true);
@@ -1389,7 +1418,7 @@ async function showCitationPopup(anchor, citation) {
     // Fetch and render text-based content
     if (type === 'text' && !hasNotesEvidence(citation)) {
         try {
-            const response = await fetch(citation.web_path + '?t=' + Date.now());
+            const response = await fetch(APP_BASE + citation.web_path + '?t=' + Date.now());
             const text = await response.text();
             const inner = document.getElementById('card-content-inner');
             if (inner) {
@@ -1476,7 +1505,7 @@ async function resyncSession() {
     const sid = sessionId;
 
     try {
-        const res = await fetch(`/api/session/${sid}`);
+        const res = await fetch(`${APP_BASE}/api/session/${sid}`);
         const data = await res.json();
         if (sid !== sessionId || !isProcessing) return;
 
@@ -1905,7 +1934,7 @@ function debounce(fn, ms) {
 
 async function patchReview(patientId, key, checklist_state) {
     try {
-        await fetch(`/api/patients/${patientId}/reviews`, {
+        await fetch(`${APP_BASE}/api/patients/${patientId}/reviews`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ key, checklist_state }),
@@ -1950,7 +1979,7 @@ function renderModalChecklist(items, checklist_state) {
 // PATCH a pin's annotations or checklist_state; updates local cache
 async function patchPin(patientId, pinId, data) {
     try {
-        await fetch(`/api/patients/${patientId}/pins/${pinId}`, {
+        await fetch(`${APP_BASE}/api/patients/${patientId}/pins/${pinId}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(data),
@@ -2036,7 +2065,7 @@ async function sendMessage() {
             formData.append('file', attachedFile);
         }
 
-        const response = await fetch('/api/chat', {
+        const response = await fetch(APP_BASE + '/api/chat', {
             method: 'POST',
             body: formData
         });
@@ -2208,11 +2237,11 @@ async function openCitationModal(citation, pin = null, focusSpanUrl = null) {
         contentHTML = figures + renderDicomMeta(citation, 'dialog');
     } else if (type === 'image') {
         const isSvg = citation.file.endsWith('.svg');
-        contentHTML = `<img src="${citation.web_path}" alt="${escapeHtml(agentLabel)}"${isSvg ? ' class="modal-image-svg"' : ''}>`;
+        contentHTML = `<img src="${APP_BASE}${citation.web_path}" alt="${escapeHtml(agentLabel)}"${isSvg ? ' class="modal-image-svg"' : ''}>`;
     } else if (type === 'video') {
-        contentHTML = `<video src="${citation.web_path}" controls autoplay></video>`;
+        contentHTML = `<video src="${APP_BASE}${citation.web_path}" controls autoplay></video>`;
     } else if (type === 'audio') {
-        contentHTML = `<div class="modal-audio-wrap"><div class="audio-label">Heart sound recording</div><audio src="${citation.web_path}" controls></audio></div>`;
+        contentHTML = `<div class="modal-audio-wrap"><div class="audio-label">Heart sound recording</div><audio src="${APP_BASE}${citation.web_path}" controls></audio></div>`;
     } else if (type === 'text' || type === 'csv') {
         contentHTML = '<div class="modal-loading">Loading\u2026</div>';
     }
@@ -2268,7 +2297,7 @@ async function openCitationModal(citation, pin = null, focusSpanUrl = null) {
         renderNotesModalBody(citation, focusSpanUrl);
     } else if (type === 'csv' || type === 'text') {
         try {
-            const response = await fetch(citation.web_path + '?t=' + Date.now());
+            const response = await fetch(APP_BASE + citation.web_path + '?t=' + Date.now());
             const text = await response.text();
             modalBody.innerHTML = !response.ok
                 ? '<div class="modal-text" style="color: var(--critical);">Could not load this file.</div>'
@@ -2654,7 +2683,21 @@ messageInput.addEventListener('keydown', (e) => {
 });
 
 // Initialize
-connectWebSocket();
-loadPatients();
-setInterval(resyncSession, 5000);
+async function startPage() {
+    await loadProjectPatients();
+    document.getElementById('add-patient-btn').hidden = !projectPatients;
+
+    // Nobody is open yet, so there is no case server to talk to.
+    if (projectPatients && !openProjectId) {
+        renderPatientList();
+        showNoPatientOpen();
+        return;
+    }
+
+    connectWebSocket();
+    loadPatients();
+    setInterval(resyncSession, 5000);
+}
+
+startPage();
 

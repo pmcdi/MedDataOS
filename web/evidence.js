@@ -276,7 +276,7 @@ const MedEvidence = (() => {
 
     async function loadTable(citation, container, maxRows) {
         const rows = (citation.cells || []).map(cell => cell.row).join(',');
-        const url = `/api/tables/view?web_path=${encodeURIComponent(citation.web_path)}&rows=${encodeURIComponent(rows)}`;
+        const url = `${APP_BASE}/api/tables/view?web_path=${encodeURIComponent(citation.web_path)}&rows=${encodeURIComponent(rows)}`;
         try {
             const response = await fetch(url);
             const view = await response.json();
