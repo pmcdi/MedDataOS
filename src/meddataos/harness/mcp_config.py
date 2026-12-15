@@ -65,7 +65,11 @@ ROUTER = "router"
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 # Evidence a server may claim. Case evidence needs datactrl-style recording.
 SERVER_EVIDENCE = (Evidence.DERIVED, Evidence.BACKGROUND, Evidence.NAVIGATION)
-TRUST_STORE = CACHE_DIR / "mcp_trust.json"
+# Named apart from the cache: each patient of a project has its own cache, and one
+# approval covers them all.
+TRUST_STORE = Path(
+    os.getenv("HARNESS_MCP_TRUST") or CACHE_DIR / "mcp_trust.json"
+).expanduser()
 ENV_REFERENCE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 
 
