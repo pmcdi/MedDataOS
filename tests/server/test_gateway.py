@@ -7,6 +7,7 @@ these tests start no real case and call no model.
 from __future__ import annotations
 
 import base64
+import os
 import socket
 import subprocess
 import sys
@@ -14,6 +15,7 @@ import threading
 import time
 from pathlib import Path
 
+import httpx
 import pytest
 import uvicorn
 from fastapi import FastAPI, Request, WebSocket
@@ -454,3 +456,48 @@ def test_refuses_other_machines_without_a_password(monkeypatch, tmp_path):
 
     with pytest.raises(SystemExit, match="GATEWAY_PASSWORD"):
         gateway.run(tmp_path, None)
+
+
+def test_sigterm_stops_the_patients_servers(tmp_path, patient):
+    port, first_port = free_port(), free_port()
+    Project(tmp_path / "study").add(patient)
+    process = subprocess.Popen(
+        [sys.executable, "-m", "meddataos.server", "--project", tmp_path / "study"],
+        env={
+            **os.environ,
+            "HOST": "127.0.0.1",
+            "PORT": str(port),
+            "GATEWAY_PASSWORD": "",
+            "GATEWAY_FIRST_PORT": str(first_port),
+            "HARNESS_LEDGER": "off",
+            "HARNESS_SANDBOX": "off",
+            # Set but unreachable, so no model is called whatever .env holds.
+            "AZURE_OPENAI_ENDPOINT": "",
+            "AZURE_OPENAI_API_KEY": "",
+            "OPENAI_BASE_URL": "http://127.0.0.1:9/v1",
+            "HARNESS_MODEL_RETRIES": "0",
+        },
+    )
+
+    def status(url: str) -> int | None:
+        try:
+            return httpx.get(url, timeout=5).status_code
+        except httpx.HTTPError:
+            return None
+
+    page = f"http://127.0.0.1:{port}/p/CASE-A/"
+    case_server = f"http://127.0.0.1:{first_port}/api/health"
+
+    try:
+        deadline = time.monotonic() + 60
+
+        while status(page) != 200:
+            assert time.monotonic() < deadline
+            time.sleep(0.2)
+
+        assert status(case_server) == 200
+    finally:
+        process.terminate()
+        process.wait(timeout=30)
+
+    assert status(case_server) is None

@@ -24,6 +24,7 @@ import html
 import os
 import secrets
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -625,6 +626,10 @@ def run(root: Path, agent_url: str | None) -> None:
         print(f"Login required: user {user}", flush=True)
 
     import uvicorn
+
+    # A service manager stops this with SIGTERM. Uvicorn shuts down, then raises the
+    # signal again, whose default ends Python before the case servers are stopped.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 
     try:
         uvicorn.run(served, host=host, port=port, log_level="info", access_log=False)
