@@ -348,13 +348,16 @@ UPLOAD_TYPES = (".csv", ".xlsx")
 
 
 async def _save_upload(file: UploadFile) -> Path:
-    """Save an uploaded table to data/input. Raises ValueError for other file types."""
+    """Save an uploaded table beside the chats. Raises ValueError for other types."""
     name = (file.filename or "").lower()
 
     if not name.endswith(UPLOAD_TYPES):
         raise ValueError("Only CSV and Excel (.csv, .xlsx) files are allowed")
 
-    dest = APP_ROOT / "data" / "input" / f"dataset{Path(name).suffix}"
+    if state.root is None:
+        raise ValueError("No case is open")
+
+    dest = store.case_dir(state.root) / "input" / f"dataset{Path(name).suffix}"
     dest.parent.mkdir(parents=True, exist_ok=True)
 
     try:
