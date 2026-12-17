@@ -199,3 +199,130 @@ def test_tokens_add_up_over_parties_and_rows():
     assert answer == {"calls": 5, "input": 14000, "output": 400, "cached": 4000}
     assert add_tokens([answer, answer])["input"] == 28000
     assert summarise(rows)["areas"]["dicom"]["tokens"]["input"] == 14000
+
+
+def test_refusal_classification_and_paper_telemetry_metrics(tmp_path):
+    from scripts.evals.blind_audit import cohens_kappa, export_audit, score_audit
+    from scripts.evals.run import case_folder, score, summarise
+    from scripts.evals.scoring import classify_refusal
+
+    assert (
+        classify_refusal("The sentence gives 9.9, which no call it cites returned.")
+        == "mental_math"
+    )
+    assert (
+        classify_refusal("The sentence gives 3, which nothing it cites holds.")
+        == "mental_math"
+    )
+    assert (
+        classify_refusal("citation c1 quote is not in the text that fetch returned")
+        == "quote_mismatch"
+    )
+    assert (
+        classify_refusal("citation c1 cell: row 2 is not a row that fetch returned")
+        == "wrong_cell"
+    )
+    assert (
+        classify_refusal("Bilirubin is written in mg/dL, not the unit returned")
+        == "unit_mismatch"
+    )
+
+    nested = tmp_path / "mimic" / "MIMIC-999"
+    nested.mkdir(parents=True)
+    assert case_folder("MIMIC-999", tmp_path) == nested
+
+    item_ok = {
+        "id": "q1",
+        "area": "stress",
+        "type": "fact",
+        "patient_id": "P1",
+        "question": "Q1",
+        "expect": [["42"]],
+    }
+    item_abs = {
+        "id": "q2",
+        "area": "stress",
+        "type": "abstention",
+        "patient_id": "P1",
+        "question": "Q2",
+        "expect": [],
+        "expect_abstain": True,
+    }
+    r1 = score(
+        item_ok,
+        {
+            "content": json.dumps(
+                {
+                    "response": "AFP is 42 [cite:c1].",
+                    "citations": [
+                        {"cite": "c1", "basis": {"checked": "server", "type": "cell"}}
+                    ],
+                }
+            ),
+            "steps": ["consult_tabular", "fetch"],
+            "seconds": 5.0,
+            "usage": {
+                "router": {"calls": 2, "input": 1000, "output": 100, "cached": 200}
+            },
+            "audit": {
+                "outcome": "success",
+                "refusals": [
+                    {
+                        "attempt": 1,
+                        "problem": (
+                            "The sentence gives 99, which no call it cites returned."
+                        ),
+                    }
+                ],
+                "warnings": [],
+            },
+        },
+    )
+    r2 = score(
+        item_abs,
+        {
+            "content": "The files do not contain an HbA1c.",
+            "steps": ["notes_search"],
+            "seconds": 2.0,
+            "usage": {},
+            "audit": {"outcome": "success", "refusals": [], "warnings": []},
+        },
+    )
+    summary = summarise([r1, r2])
+    assert r1["subagents"] == ["tabular"]
+    assert r1["attempts"] == 2
+    assert summary["overall"]["verifier"]["first_attempt_rejected"] == 1
+    assert summary["overall"]["verifier"]["recovered_after_refusal"] == 1
+    assert summary["overall"]["verifier"]["refusal_categories"] == {"mental_math": 1}
+    assert summary["abstention"]["f1"] == 1.0
+
+    res_file = tmp_path / "results.jsonl"
+    res_file.write_text("\n".join(json.dumps(r) for r in (r1, r2)) + "\n")
+    sheet, key = export_audit([("full", res_file)], tmp_path / "audit", sample_size=2)
+    assert sheet.is_file() and key.is_file()
+    assert (
+        cohens_kappa(
+            ["supported", "mild_overreach", "supported"],
+            ["supported", "mild_overreach", "supported"],
+        )
+        == 1.0
+    )
+
+    import csv
+
+    with sheet.open(newline="") as f:
+        rows_csv = list(csv.DictReader(f))
+    for r in rows_csv:
+        r["semantic_faithfulness"] = "supported"
+        r["clinical_harm"] = "none"
+        r["conflict_quality"] = "n/a"
+    r1_csv = tmp_path / "r1.csv"
+    r2_csv = tmp_path / "r2.csv"
+    for target in (r1_csv, r2_csv):
+        with target.open("w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(rows_csv[0].keys()))
+            w.writeheader()
+            w.writerows(rows_csv)
+    scored = score_audit(key, [r1_csv, r2_csv])
+    assert scored["systems"]["full"]["semantic_faithfulness"] == {"supported": 4}
+    assert scored["inter_rater"]["semantic_faithfulness"]["raw_agreement"] == 1.0
