@@ -363,7 +363,7 @@ def _checked(
     modality = ""
 
     if isinstance(call, dict):
-        Contract.apply(checked, call)
+        Contract.apply(checked, call, calls)
         modality = str(call.get("modality") or "")
     else:
         ref = files.get(path_key(checked.get("web_path")))
@@ -576,7 +576,7 @@ def _own_citations(session_id: str, citations: list) -> list[dict]:
 
         if isinstance(call, dict):
             filled = copy.deepcopy(item)
-            Contract.apply(filled, call)
+            Contract.apply(filled, call, calls)
             found.append(filled)
 
     return found

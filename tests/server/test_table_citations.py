@@ -439,3 +439,89 @@ def test_a_volume_fetch_carries_a_preview_of_its_series():
     assert Case._volume_preview(scan, {"spacing": [2, 2, 2]}) == {
         "web_path": "/case/ct"
     }
+
+
+def test_a_cited_row_carries_the_date_of_its_row(tmp_path):
+    root = tmp_path / "P1"
+    root.mkdir()
+    (root / "labs.csv").write_text(LABS)
+    opened = Case.open(root)
+    table = opened.report.structured[0]
+    summary = opened.describe(table.id)["summary"]
+    result = opened.fetch(table.id, view="rows", limit=5)
+    calls = {
+        "c1": {
+            "tool": "fetch",
+            "arguments": {"resource_id": table.id, "view": "rows", "limit": 5},
+            "file": "labs.csv",
+            "web_path": "/case/labs.csv",
+            "modality": "structured",
+            "by": "router",
+            # As the server records it: the rows and the table's layout.
+            "table": {
+                **server_case._call_table({"modality": "structured"}, "fetch", result),
+                "shape": summary["shape"],
+                "roles": summary["roles"],
+            },
+        }
+    }
+    text = json.dumps(
+        {
+            "response": "Platelets were 68 [cite:c1].",
+            "citations": [
+                {
+                    "kind": "table",
+                    "cite": "c1",
+                    "summary": "Platelets.",
+                    "cells": [{"row": 4, "column": "value"}],
+                }
+            ],
+        }
+    )
+
+    delivered = json.loads(server_case.expand_citations(text, calls))
+
+    assert delivered["citations"][0]["cells"] == [
+        {"row": 4, "column": "value", "value": "68", "date": "2011-04-15"}
+    ]
+
+
+MASK_FETCH = {
+    "tool": "fetch",
+    "arguments": {"resource_id": "dicom:1.2.3", "view": "volume", "roi": "GTVp"},
+    "file": "1.000000-NA-32605",
+    "web_path": "/case/CT/1.000000-NA-32605",
+    "modality": "dicom",
+    "by": "router",
+}
+
+
+def test_each_input_of_a_derived_value_is_named_by_its_file(calls):
+    """The page rings what a computed value was worked out from."""
+    with_reads = {**calls, "c8": MASK_FETCH, "c9": EXEC_RUN}
+    citation = derived_from_exec(2.25)
+    citation["inputs"] = [
+        {"cite": "c8", "label": "GTVp mask", "web_path": "/case/made-up"},
+        {"cite": "c9", "label": "GTVp volume script", "file": "made-up"},
+    ]
+    text = json.dumps(
+        {"response": "GTVp is 2.25 mL [cite:c9].", "citations": [citation]}
+    )
+
+    delivered = json.loads(server_case.expand_citations(text, with_reads))
+    mask, script = delivered["citations"][0]["inputs"]
+
+    assert mask == {
+        "cite": "c8",
+        "label": "GTVp mask",
+        "file": "1.000000-NA-32605",
+        "web_path": "/case/CT/1.000000-NA-32605",
+        "kind": "imaging",
+    }
+    # An exec run opened no file, and what the agent wrote is not kept.
+    assert script == {"cite": "c9", "label": "GTVp volume script"}
+    # A delivered answer still passes when it is checked again.
+    again = json.dumps(
+        {"response": "GTVp is 2.25 mL [cite:c9].", "citations": delivered["citations"]}
+    )
+    assert Answer(again, [], [], with_reads).problem is None

@@ -206,3 +206,20 @@ def test_gemini_function_declarations_shape():
     for item in decls:
         assert "parameters" in item
         assert "type" not in item or item.get("type") != "function"
+
+
+def test_note_text_and_span_views_carry_the_note_date(tmp_path):
+    root = tmp_path / "P1"
+    root.mkdir()
+    (root / "consult.txt").write_text(
+        "Patient ID: P1\nDate: 2005-12-15\nNote Type: Consultation\n\n"
+        "Assessment:\nEarly glottic cancer.\n"
+    )
+    case = Case.open(root)
+    note = case.report.notes[0]
+
+    text = case.fetch(note.id, view="text")["data"]
+    span = case.fetch(note.id, view="span", start=0, end=10)["data"]
+
+    assert text["note_date"] == "2005-12-15"
+    assert span["note_date"] == "2005-12-15"

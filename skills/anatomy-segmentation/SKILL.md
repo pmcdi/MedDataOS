@@ -40,5 +40,7 @@ Outlines normal structures on a CT with TotalSegmentator, and places others amon
 ## Limits
 
 - CT only. It never finds a tumour: a GTV comes from the RTSTRUCT.
+- Never judge a vertebral level by eye, from a slice, a preview or a reformat. A level
+  comes from segmented vertebrae, as in step 5.
 - `spinal_cord` covers the contents of the canal, not the cord alone.
 - The outline is a model's. Say it is TotalSegmentator's, not an expert contour.

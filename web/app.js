@@ -23,7 +23,7 @@ let modalCitation = null; // citation currently shown in modal
 let currentModalPin = null; // full pin object for modal (or null if not pinned)
 let lastUserQuery = '';     // last query text for pin provenance
 let patientTimeline = null; // {lanes, range} for the open case
-let timelineCited = new Set(); // dates the latest answer's citations rest on
+let timelineCited = new Set(); // what the latest answer's citations rest on (MedEvidence.citedDates)
 let lastAnswerCitations = [];  // citations of the answer rendered last
 
 // DOM elements
@@ -496,7 +496,7 @@ function buildPinPreview(citation) {
     const type = getCitationType(citation.file);
     if (type === 'image') {
         const isSvg = citation.file.endsWith('.svg');
-        return `<div class="pinned-card-preview"><img src="${citation.web_path}" alt="" style="${isSvg ? 'background:#f8f5f0;object-fit:contain;' : ''}"></div>`;
+        return `<div class="pinned-card-preview"><img src="${citation.web_path}" alt="" style="${isSvg ? 'background:#f2f7fb;object-fit:contain;' : ''}"></div>`;
     }
     const typeLabels = { video: 'Video', audio: 'Audio', csv: 'Table', text: 'Text' };
     const label = typeLabels[type] || 'Data';
@@ -2526,7 +2526,7 @@ function scrollToTextInChat(text) {
             if (allMarks.length === 0) allMarks.push(mark);
             allMarks.forEach(m => {
                 m.style.transition = 'background 0.3s';
-                m.style.background = 'rgba(166, 120, 48, 0.35)';
+                m.style.background = 'rgba(47, 106, 168, 0.35)';
                 setTimeout(() => { m.style.background = ''; }, 1200);
             });
             return;
@@ -2551,7 +2551,7 @@ function scrollToCitationInChat(citation) {
             if (c.agent === citation.agent && c.web_path === citation.web_path) {
                 badge.scrollIntoView({ behavior: 'smooth', block: 'center' });
                 badge.style.transition = 'background 0.3s';
-                badge.style.background = 'rgba(166, 120, 48, 0.35)';
+                badge.style.background = 'rgba(47, 106, 168, 0.35)';
                 setTimeout(() => { badge.style.background = ''; }, 1200);
                 return;
             }

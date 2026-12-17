@@ -378,7 +378,7 @@ class Case:
             if not isinstance(call, dict):
                 continue
 
-            Contract.apply(citation, call)
+            Contract.apply(citation, call, calls)
             changed = True
 
         if not changed:
@@ -833,9 +833,11 @@ class Case:
         if isinstance(section, str) and section.strip():
             span["section"] = section.strip()
 
+        # The fetch carries the note's date. The ref the call resolves to is the
+        # slim file list the agents see, which has no meta, so it is the fallback.
         meta_raw = ref.get("meta")
         meta = meta_raw if isinstance(meta_raw, dict) else {}
-        note_date = meta.get("note_date")
+        note_date = data.get("note_date") or meta.get("note_date")
 
         if isinstance(note_date, str) and note_date.strip():
             span["note_date"] = note_date.strip()

@@ -312,10 +312,13 @@ const MedEvidence = (() => {
                 const cite = value.cite || value.finding;
                 const citation = byId[cite];
                 const preferred = item.preferred === cite ? ' disc-preferred' : '';
+                // The badge names the source and its date, so the file and date
+                // are written out only for a value with no citation to show.
                 const source = [value.file, value.date].filter(Boolean).join(' · ');
                 return `<span class="disc-value${preferred}"><span class="disc-text">${esc(value.value)}${value.unit ? ' ' + esc(value.unit) : ''}</span>`
-                    + (citation && badge ? badge(citation, cite) : '')
-                    + `<span class="disc-source">${esc(source)}</span>`
+                    + (citation && badge
+                        ? badge(citation, cite)
+                        : (source ? `<span class="disc-source">${esc(source)}</span>` : ''))
                     + (preferred ? '<span class="disc-pref-note">preferred</span>' : '')
                     + `</span>`;
             }).join('')}</div>`).join('<div class="disc-vs">versus</div>');
@@ -368,7 +371,7 @@ const MedEvidence = (() => {
                 const t = day(event.date);
                 if (!Number.isFinite(t)) return '';
                 const end = day(event.end);
-                const on = marked.has(event.date) && (!marked.files || marked.files.has(event.web_path));
+                const on = isCited(marked, event);
                 const tip = `${event.date}${event.end ? ' to ' + event.end : ''} · ${event.label}${event.detail ? ' · ' + event.detail : ''}`;
                 const cls = `tl-mark${on ? ' tl-mark-cited' : ''}${event.uncertain ? ' tl-mark-uncertain' : ''}`;
                 const data = ` data-path="${esc(event.web_path || '')}" data-date="${esc(event.date)}"${event.row != null ? ` data-row="${event.row}"` : ''}`;
@@ -383,11 +386,25 @@ const MedEvidence = (() => {
         return `<div class="tl-lanes">${lanes}</div><div class="tl-axis"><span class="tl-name"></span><span class="tl-track">${axis}</span></div>`;
     }
 
-    // Dates and files an answer's citations rest on, to mark on the timeline.
+    // What an answer's citations rest on, to mark on the timeline. Each key pairs
+    // a place with the file it came from, so one citation's date never marks
+    // another file's event on that day:
+    //   "<date>|<file>"  a dated cell, quote, series end or study
+    //   "file|<file>"    a cited note or DICOM series, which marks its own event
+    //                    even when the citation carries no date
+    // A table citation marks only the rows it names, never the whole table.
     function citedDates(citations) {
-        const dates = new Set();
-        dates.files = new Set();
+        const keys = new Set();
         (citations || []).forEach(citation => {
+            // A computed value rests on the scans and notes its inputs read. The
+            // server names each input's file; a table input is left out, since its
+            // file is every row of a lane.
+            (citation.inputs || []).forEach(input => {
+                const from = input && pathKey(input.web_path);
+                if (from && (input.kind === 'imaging' || input.kind === 'note')) keys.add(`file|${from}`);
+            });
+            const path = pathKey(citation.web_path);
+            if (!path) return;
             const found = [];
             (citation.cells || []).forEach(cell => { if (cell.date) found.push(cell.date); });
             (citation.evidence || []).forEach(ev => { if (ev.note_date) found.push(ev.note_date); });
@@ -401,10 +418,25 @@ const MedEvidence = (() => {
             if (citation.dicom && citation.dicom.metadata && citation.dicom.metadata.StudyDate) {
                 found.push(citation.dicom.metadata.StudyDate);
             }
-            found.forEach(date => dates.add(String(date).slice(0, 10)));
-            if (found.length && citation.web_path) dates.files.add(citation.web_path);
+            found.forEach(date => keys.add(`${String(date).slice(0, 10)}|${path}`));
+            if (citation.kind === 'note' || citation.kind === 'imaging' || citation.dicom) {
+                keys.add(`file|${path}`);
+            }
         });
-        return dates;
+        return keys;
+    }
+
+    // Whether a timeline event is one the latest answer's citations rest on.
+    function isCited(keys, event) {
+        if (!keys || !keys.size) return false;
+        const paths = (event.paths && event.paths.length ? event.paths : [event.web_path]).map(pathKey);
+        return paths.some(path => path && (keys.has(`${event.date}|${path}`) || keys.has(`file|${path}`)));
+    }
+
+    // One spelling of a file path, so an encoded and a plain path compare equal.
+    function pathKey(path) {
+        const text = String(path || '');
+        try { return decodeURIComponent(text); } catch (e) { return text; }
     }
 
     // Procedure and treatment dates from the timeline, for the chart.
@@ -442,6 +474,6 @@ const MedEvidence = (() => {
         seriesOf, seriesBlock, scoreOf, scoreBlock,
         isTable, cellsLine, loadTable, tableHTML, withScoreRows,
         discrepanciesHTML, consultDetail,
-        timelineHTML, citedDates, chartMarkers,
+        timelineHTML, citedDates, isCited, chartMarkers,
     };
 })();

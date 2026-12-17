@@ -296,6 +296,31 @@ def quote_numbers_mode() -> str:
     return mode if mode in {"log", "enforce", "off"} else "log"
 
 
+def verify_enabled() -> bool:
+    """Whether answers must pass verification before delivery (default on).
+
+    ``HARNESS_VERIFY=off`` is for evaluation ablations: it delivers the first
+    reply without a correction loop while logging any violation the verifier
+    would have refused under ``warnings``.
+    """
+    return os.getenv("HARNESS_VERIFY", "on").strip().lower() not in {
+        "off",
+        "0",
+        "false",
+        "no",
+    }
+
+
+def check_numbers_enabled() -> bool:
+    """Whether sentence-level number provenance and unit checks run (default on)."""
+    return os.getenv("HARNESS_CHECK_NUMBERS", "on").strip().lower() not in {
+        "off",
+        "0",
+        "false",
+        "no",
+    }
+
+
 def warn_quote_numbers(session_id: str, by: str, verdict: Answer) -> None:
     """Log and keep with the run what the quote rule would have refused."""
     if quote_numbers_mode() != "log":
@@ -1129,6 +1154,9 @@ def subagent_rules() -> str:
             "files for a router, which sees what you return and nothing you read. "
             "Report what the files show. Do not diagnose, stage, advise or estimate "
             "beyond them. Not documented is not the same as absent: say which it is.",
+            "A task may suggest how to work. When one of your skills gives a method "
+            "for that kind of result, use the skill's method, and say so if it "
+            "differs from the task's.",
             f"Citation rule: {Contract.RULE}",
             f"Answer schema, with examples: {schema.subagent_schema()}",
             "Every claim about the patient is cited, to a read or a computed run you "
@@ -1304,6 +1332,7 @@ def _judge(
         calls,
         unsupported=unsupported,
         quote_numbers=quote_numbers_mode() == "enforce",
+        check_numbers=check_numbers_enabled(),
     )
 
     if verdict.problem is None and not findings.cites(text) and not may_cite_nothing:
@@ -1351,6 +1380,24 @@ async def run_consult(name: str, conversation: Conversation, session_id: str) ->
                     supported=supported,
                     facts_under=facts_under,
                 )
+
+            if not verify_enabled() and text.strip():
+                run = state.runs.get(session_id)
+                if run is not None and problem:
+                    run.setdefault("warnings", []).append(
+                        {"by": name, "check": "verify_off", "problem": problem}
+                    )
+                log(
+                    "agent",
+                    f"session={label} consult {name} delivered unverified "
+                    f"(HARNESS_VERIFY=off): {problem}",
+                )
+                return {
+                    "status": "ok",
+                    "name": tool_name,
+                    "result": text,
+                    "unverified": True,
+                }
 
             log(
                 "agent",
@@ -1445,6 +1492,7 @@ class Question:
                     unsupported=supported.problems,
                     said=findings.said(self.session_id),
                     quote_numbers=quote_numbers_mode() == "enforce",
+                    check_numbers=check_numbers_enabled(),
                 )
                 problem = verdict.problem or ""
 
@@ -1452,6 +1500,20 @@ class Question:
                     warn_quote_numbers(self.session_id, "router", verdict)
                     text = with_support(text, supported)
                     await self._deliver(await finished(text, self.session_id))
+                    return
+
+                if not verify_enabled():
+                    run = state.runs.get(self.session_id)
+                    if run is not None:
+                        run.setdefault("warnings", []).append(
+                            {"by": "router", "check": "verify_off", "problem": problem}
+                        )
+                    log(
+                        "agent",
+                        f"session={self.label} delivered unverified "
+                        f"(HARNESS_VERIFY=off): {problem}",
+                    )
+                    await self._deliver(text, outcome="unverified")
                     return
 
                 run = state.runs.get(self.session_id)
@@ -1550,7 +1612,9 @@ class Question:
             lines.append(
                 "An agent sees the task, the context and its files, and nothing of "
                 "this chat. Write a task that stands alone, ask only for what that "
-                "agent's files hold, and name the values and dates you want back."
+                "agent's files hold, and name the values and dates you want back. "
+                "Say what to find, not how to find it: the agent's skills choose "
+                "the method. Name a method or a tool only when the user did."
             )
             lines.append(
                 "spawn_subagent returns findings, each with an id such as "

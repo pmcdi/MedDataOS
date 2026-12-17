@@ -145,7 +145,7 @@ An agent cannot ask another agent. It returns a need, the router asks the agent 
   image-measurement (the sandbox is off); ...
 ```
 
-The router is told to launch an agent when it has a skill that is not in its own list, or when the work takes many reads or several steps of one kind; to do a quick lookup itself; to launch several agents in one turn when a question spans areas; and to write a task that stands alone. Its own list holds the skills it can follow with its own tools ([Write a skill](skills.md#how-it-is-used)).
+The router is told to launch an agent when it has a skill that is not in its own list, or when the work takes many reads or several steps of one kind; to do a quick lookup itself; to launch several agents in one turn when a question spans areas; and to write a task that stands alone and says what to find, not how: the agent's skills choose the method, and an agent follows its skill when a task suggests another. Its own list holds the skills it can follow with its own tools ([Write a skill](skills.md#how-it-is-used)).
 
 ## Add an agent, or a skill?
 

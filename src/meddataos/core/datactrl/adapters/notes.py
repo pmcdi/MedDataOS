@@ -192,6 +192,7 @@ class NotesAdapter:
                 "format": record.format,
                 "text": text,
                 "char_count": len(text) if not truncated else max_chars,
+                "note_date": record.ref.meta.get("note_date"),
             }
             bounds = {"max_chars": max_chars, "truncated": truncated}
         return FetchResult(
@@ -295,6 +296,7 @@ class NotesAdapter:
             "context_after": text[end : end + context],
             "section": section.name if section else None,
             "note_char_count": len(text),
+            "note_date": record.ref.meta.get("note_date"),
         }
         return data, {"max_span_chars": MAX_SPAN_CHARS, "context_chars": context}
 

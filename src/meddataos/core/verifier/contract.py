@@ -13,7 +13,7 @@ from collections.abc import Collection, Iterator, Mapping
 from typing import ClassVar
 
 from meddataos.core.datactrl.utils import provenance
-from meddataos.core.datactrl.utils.table import parse_number
+from meddataos.core.datactrl.utils.table import parse_number, parse_when
 from meddataos.core.verifier import schema
 from meddataos.core.verifier.paths import note_span_url, path_key
 
@@ -727,8 +727,14 @@ class Contract:
     # -----------------------------------------------------------------------
 
     @staticmethod
-    def apply(citation: dict, call: dict) -> None:
-        """Fill id, file, web_path, command, and note links from one cite token."""
+    def apply(
+        citation: dict, call: dict, calls: Mapping[str, dict] | None = None
+    ) -> None:
+        """Fill id, file, web_path, command, and note links from one cite token.
+
+        With ``calls``, each input of a derived citation is named by the file
+        its own call read, so the page can show what the value was worked out from.
+        """
         citation["id"] = citation.get("cite")
         citation["file"] = call["file"]
         citation["web_path"] = call["web_path"]
@@ -742,6 +748,36 @@ class Contract:
 
         Contract._fill_table(citation, call)
         Contract._fill_notes(citation, call)
+
+        if calls is not None and citation.get("kind") == "derived":
+            Contract._fill_inputs(citation, calls)
+
+    @staticmethod
+    def _fill_inputs(citation: dict, calls: Mapping[str, dict]) -> None:
+        """Name each input by the file and kind of the call its token stands for.
+
+        An input whose call opened no file, such as an exec run or an MCP tool,
+        names none. Only the server names one: what an agent wrote is dropped.
+        """
+        for item in citation.get("inputs") or []:
+            if not isinstance(item, dict):
+                continue
+
+            for key in ("file", "web_path", "kind"):
+                item.pop(key, None)
+
+            token = item.get("cite")
+            source = calls.get(token) if isinstance(token, str) else None
+
+            if not isinstance(source, dict) or not source.get("web_path"):
+                continue
+
+            item["file"] = source.get("file")
+            item["web_path"] = source["web_path"]
+            kind = schema.kind_for(source)
+
+            if kind:
+                item["kind"] = kind
 
     @staticmethod
     def _fill_table(citation: dict, call: dict) -> None:
@@ -762,6 +798,9 @@ class Contract:
             if checked:
                 cells.append(checked)
 
+        if raw.get("view") == "rows":
+            Contract._date_cells(cells, raw)
+
         if cells:
             citation["cells"] = cells
         else:
@@ -781,6 +820,31 @@ class Contract:
             }
         else:
             citation["table"] = raw
+
+    @staticmethod
+    def _date_cells(cells: list[dict], raw: dict) -> None:
+        """Give each cited row's cells the row's date, so the page can place them.
+
+        The date is the table's own time column (the start of an interval), read
+        the way the timeline reads it. A table without one leaves its cells undated.
+        """
+        raw_roles = raw.get("roles")
+        roles = raw_roles if isinstance(raw_roles, dict) else {}
+        intervals = raw.get("shape") == "intervals"
+        column = roles.get("start") if intervals else roles.get("time")
+
+        if not isinstance(column, str) or not column:
+            return
+
+        raw_rows = raw.get("rows")
+        rows = raw_rows if isinstance(raw_rows, dict) else {}
+
+        for cell in cells:
+            row = rows.get(str(cell.get("row")))
+            when = parse_when(row.get(column)) if isinstance(row, dict) else None
+
+            if when is not None and not cell.get("date"):
+                cell["date"] = when.date().isoformat()
 
     @staticmethod
     def basis(citation: dict, call: dict | None, by: str) -> dict:

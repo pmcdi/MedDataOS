@@ -838,6 +838,8 @@ _KIND_BY_MODALITY = {
     "derived": "derived",
 }
 _SERVER_FILLED = ("id", "file", "web_path", "command", "dicom")
+# What the server adds to each input of a derived citation (Contract.apply).
+_SERVER_FILLED_INPUT = ("file", "web_path", "kind")
 _NOTE_FIELDS = {"agent", "evidence", "conflicts"}
 
 
@@ -894,6 +896,19 @@ def shape_problem(citation: dict, call: dict | None) -> str | None:
         if not (handle and key in _SERVER_FILLED)
     }
     data["kind"] = kind
+
+    # The server names each input of a derived citation by its call's file.
+    if handle and isinstance(data.get("inputs"), list):
+        data["inputs"] = [
+            {
+                key: value
+                for key, value in item.items()
+                if key not in _SERVER_FILLED_INPUT
+            }
+            if isinstance(item, dict)
+            else item
+            for item in data["inputs"]
+        ]
 
     try:
         _CITATION.validate_python(data)

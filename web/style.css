@@ -8,29 +8,29 @@
 
 /* ─── Design Tokens ─────────────────────────────────────────── */
 :root {
-    --bg-deep:     #ede8dc;
-    --bg-panel:    #f4f0e6;
-    --bg-surface:  #faf7f0;
-    --bg-input:    #e8e2d6;
-    --bg-hover:    #e2dcd0;
+    --bg-deep:     #e3ecf5;
+    --bg-panel:    #edf3f9;
+    --bg-surface:  #f7fafd;
+    --bg-input:    #dce6f0;
+    --bg-hover:    #d4e0ec;
 
-    --text-primary:   #1a1612;
-    --text-secondary: #6b5f50;
-    --text-dim:       #bdb3a3;
+    --text-primary:   #142231;
+    --text-secondary: #4a5d72;
+    --text-dim:       #a2b3c5;
 
-    --accent:      #a67830;
-    --accent-soft: rgba(166, 120, 48, 0.08);
-    --accent-mid:  rgba(166, 120, 48, 0.28);
-    --accent-glow: rgba(166, 120, 48, 0.07);
+    --accent:      #2f6aa8;
+    --accent-soft: rgba(47, 106, 168, 0.08);
+    --accent-mid:  rgba(47, 106, 168, 0.28);
+    --accent-glow: rgba(47, 106, 168, 0.07);
 
-    --data-blue:   #2a6e8c;
-    --data-blue-soft: rgba(42, 110, 140, 0.08);
+    --data-blue:   #1b7f7a;
+    --data-blue-soft: rgba(27, 127, 122, 0.08);
     --critical:    #b03a2a;
     --warning:     #c49a20;
     --success:     #3a7d44;
 
-    --border:      rgba(26, 22, 18, 0.10);
-    --border-warm: rgba(26, 22, 18, 0.16);
+    --border:      rgba(20, 34, 49, 0.10);
+    --border-warm: rgba(20, 34, 49, 0.16);
 
     --mono: 'DM Mono', 'Courier New', monospace;
     --serif: 'Lora', Georgia, serif;
@@ -431,7 +431,7 @@ header::after {
     border: 1px solid var(--border-warm);
     border-radius: var(--radius);
     overflow: hidden;
-    box-shadow: 0 12px 48px rgba(26, 22, 18, 0.22), 0 2px 10px rgba(26, 22, 18, 0.10);
+    box-shadow: 0 12px 48px rgba(20, 34, 49, 0.22), 0 2px 10px rgba(20, 34, 49, 0.10);
     opacity: 0;
     pointer-events: none;
     transform: translateX(-6px);
@@ -923,7 +923,7 @@ header::after {
 
 /* ─── Pinned Text Highlight ────────────────────────────────── */
 .pinned-highlight {
-    background: rgba(166, 120, 48, 0.13);
+    background: rgba(47, 106, 168, 0.13);
     border-bottom: 1.5px solid var(--accent-mid);
     padding: 0 1px;
     border-radius: 1px;
@@ -1011,7 +1011,7 @@ header::after {
     border-radius: var(--radius);
     padding: 4px 10px;
     cursor: pointer;
-    box-shadow: 0 4px 16px rgba(26, 22, 18, 0.18);
+    box-shadow: 0 4px 16px rgba(20, 34, 49, 0.18);
     font-size: 13px;
     line-height: 1;
     transition: background 0.12s;
@@ -1072,7 +1072,7 @@ main {
     border-radius: var(--radius);
     overflow: hidden;
     min-height: 0;
-    box-shadow: 0 2px 16px rgba(26, 22, 18, 0.06);
+    box-shadow: 0 2px 16px rgba(20, 34, 49, 0.06);
 }
 
 .panel-header {
@@ -1194,7 +1194,7 @@ main {
     background: var(--bg-surface);
     border: 1px solid var(--border);
     color: var(--text-primary);
-    box-shadow: 0 1px 4px rgba(26, 22, 18, 0.05);
+    box-shadow: 0 1px 4px rgba(20, 34, 49, 0.05);
 }
 
 /* An answer that read nothing from the case: said under it, in the same voice
@@ -1242,7 +1242,7 @@ main {
 
 .message-content strong {
     font-weight: 600;
-    color: #8a5e1e;
+    color: #285a8e;
 }
 
 .message-content em {
@@ -1263,11 +1263,11 @@ main {
 .message-content code {
     font-family: var(--mono);
     font-size: 12px;
-    background: rgba(166, 120, 48, 0.09);
-    color: #7a5018;
+    background: rgba(47, 106, 168, 0.09);
+    color: #1f4c7a;
     padding: 2px 6px;
     border-radius: var(--radius-sm);
-    border: 1px solid rgba(166, 120, 48, 0.15);
+    border: 1px solid rgba(47, 106, 168, 0.15);
 }
 
 .message-content pre {
@@ -1326,7 +1326,7 @@ main {
 
 .message-content th {
     background: var(--accent-soft);
-    color: #7a5018;
+    color: #1f4c7a;
     font-size: 10px;
     letter-spacing: 0.1em;
     text-transform: uppercase;
@@ -1434,7 +1434,7 @@ main {
     border: 1px solid var(--accent-mid);
     border-radius: var(--radius);
     overflow: hidden;
-    box-shadow: 0 12px 48px rgba(26, 22, 18, 0.18), 0 2px 8px rgba(26, 22, 18, 0.1);
+    box-shadow: 0 12px 48px rgba(20, 34, 49, 0.18), 0 2px 8px rgba(20, 34, 49, 0.1);
     pointer-events: auto;
 }
 
@@ -1481,7 +1481,7 @@ main {
 }
 
 .card-image-svg {
-    background: #f8f5f0;
+    background: #f2f7fb;
 }
 
 .card-video {
@@ -1843,7 +1843,7 @@ main {
     text-transform: uppercase;
     border-bottom: 1px solid var(--accent-mid);
     white-space: nowrap;
-    color: #7a5018;
+    color: #1f4c7a;
 }
 
 .card-table td {
@@ -1862,7 +1862,7 @@ main {
 .citation-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(26, 22, 18, 0.45);
+    background: rgba(20, 34, 49, 0.45);
     z-index: 2000;
     opacity: 0;
     pointer-events: none;
@@ -1887,7 +1887,7 @@ main {
     border: 1px solid var(--accent-mid);
     border-radius: var(--radius);
     overflow: hidden;
-    box-shadow: 0 20px 80px rgba(26, 22, 18, 0.25), 0 4px 16px rgba(26, 22, 18, 0.12);
+    box-shadow: 0 20px 80px rgba(20, 34, 49, 0.25), 0 4px 16px rgba(20, 34, 49, 0.12);
     display: flex;
     flex-direction: column;
     opacity: 0;
@@ -1959,7 +1959,7 @@ main {
 }
 
 .modal-body img.modal-image-svg {
-    background: #f8f5f0;
+    background: #f2f7fb;
 }
 
 .modal-body video {
@@ -2043,7 +2043,7 @@ main {
     text-transform: uppercase;
     border-bottom: 1px solid var(--accent-mid);
     white-space: nowrap;
-    color: #7a5018;
+    color: #1f4c7a;
     position: sticky;
     top: 0;
 }
@@ -2231,7 +2231,7 @@ main {
 }
 
 .btn-send:hover:not(:disabled) {
-    background: #bc8e3a;
+    background: #4282c2;
 }
 
 .btn-send:disabled {
@@ -2420,14 +2420,14 @@ main {
 .annotation-tag.active {
     background: var(--accent);
     border-color: var(--accent);
-    color: #fdf8ee;
-    box-shadow: 0 3px 10px rgba(166, 120, 48, 0.32);
+    color: #f5f9fd;
+    box-shadow: 0 3px 10px rgba(47, 106, 168, 0.32);
     transform: translateY(-1px);
 }
 
 .annotation-tag.active:hover {
-    background: #bc8e3a;
-    border-color: #bc8e3a;
+    background: #4282c2;
+    border-color: #4282c2;
 }
 
 /* ─── Pinned Card Annotation Preview ──────────────────────── */
@@ -2546,7 +2546,7 @@ main {
     position: fixed;
     inset: 0;
     z-index: 3000;
-    background: rgba(26, 22, 18, 0.85);
+    background: rgba(20, 34, 49, 0.85);
     display: flex;
     align-items: center;
     justify-content: center;

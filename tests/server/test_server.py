@@ -1556,6 +1556,23 @@ def test_a_volume_call_may_be_cited_as_derived():
     assert as_note and "kind 'note'" in as_note and "'imaging'" in as_note
 
 
+def test_a_note_fetch_is_dated_from_the_fetch_when_the_file_has_no_meta():
+    from meddataos.server.case import case as open_case
+
+    # The ref a call resolves to is the file list the agents see, with no meta.
+    span = open_case._call_span(
+        {"modality": "note", "web_path": "/case/consult.txt"},
+        "fetch",
+        {"view": "text"},
+        {
+            "view": "text",
+            "data": {"text": "Consultation for radiotherapy.", "note_date": "2005-12-15"},
+        },
+    )
+
+    assert span["note_date"] == "2005-12-15"
+
+
 def test_a_span_fetch_is_attached_to_the_citation():
     from meddataos.server.case import case as open_case
 

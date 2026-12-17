@@ -48,7 +48,7 @@ When the model cannot produce citations that pass after six corrections, the pag
 
 ## The timeline
 
-Above the chat, a strip shows the case's dated files in lanes: notes, imaging, and one lane per table. It is built from the dates in the files, with no model involved, and dates are not reconciled. A note whose date the controller is unsure of is drawn dashed. The dates the latest answer rests on are ringed. Click a mark to open that note or table row.
+Above the chat, a strip shows the case's dated files in lanes: notes, imaging, and one lane per table. It is built from the dates in the files, with no model involved, and dates are not reconciled. A note whose date the controller is unsure of is drawn dashed. The notes, studies and table rows the latest answer cites are ringed; a citation with no date, such as a computed value or an undated table, rings nothing. Click a mark to open that note or table row.
 
 ## Reviews and pins
 

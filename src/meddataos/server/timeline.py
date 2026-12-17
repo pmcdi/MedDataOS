@@ -118,6 +118,8 @@ def _imaging_events(series: list) -> list[dict]:
             (day, modality), {"date": day, "label": modality, "count": 0}
         )
         event["count"] += 1
+        # Every series of the study, so a citation of any of them marks it.
+        event.setdefault("paths", []).append(web_path(ref.path))
 
         if "web_path" not in event:
             event["web_path"] = web_path(ref.path)

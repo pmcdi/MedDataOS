@@ -46,6 +46,7 @@ class Answer:
         unsupported: Mapping[str, str] | None = None,
         said: Mapping[str, str] | None = None,
         quote_numbers: bool = False,
+        check_numbers: bool = True,
     ) -> None:
         """Keep the reply and the files opened while it was written.
 
@@ -65,6 +66,9 @@ class Answer:
         ``quote_numbers`` refuses a reply with ``quote_number_problem``: a sentence
         citing a note whose numbers are not in its quotes. Without it, the server
         can still log that problem.
+
+        ``check_numbers`` runs sentence-level number provenance and unit checks
+        (default on; set False only for evaluation ablations).
         """
         self.text = text.strip()
         self.opened = opened
@@ -75,6 +79,7 @@ class Answer:
         self.unsupported = dict(unsupported or {})
         self.said = dict(said or {})
         self.quote_numbers = quote_numbers
+        self.check_numbers = check_numbers
         self._problem = self._UNSET
         self._quote_problem: object = self._UNSET
 
@@ -280,10 +285,14 @@ class Answer:
         return (
             self._unknown_finding(response, own)
             or Contract.marker_problem(response)
-            or Contract.sentence_numbers_problem(
-                response, self.calls, self._finding_holdings(trusted)
+            or (
+                Contract.sentence_numbers_problem(
+                    response, self.calls, self._finding_holdings(trusted)
+                )
+                if self.check_numbers
+                else None
             )
-            or units.problem(response, self.calls)
+            or (units.problem(response, self.calls) if self.check_numbers else None)
             or (self.quote_number_problem if self.quote_numbers else None)
             or discrepancies.problem(
                 parsed.get("discrepancies"), self._records(trusted, own, problems)

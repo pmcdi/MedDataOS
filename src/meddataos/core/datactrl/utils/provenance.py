@@ -14,8 +14,9 @@ from meddataos.core.datactrl.utils.table import parse_number
 
 DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 TIME = re.compile(r"\b\d{1,2}:\d{2}\b")
-# Digits that are part of a unit, such as 10^3/uL or mL/min/1.73m2.
-UNIT_NUMBERS = re.compile(r"10\^\d+(?:/\w+)?|/?\s?1\.73\s?m2?")
+# Digits that are part of a unit or dimensionality qualifier, such as 10^3/uL,
+# mL/min/1.73m2, or 2D/3D/4D (uppercase only so lowercase "3d" days stays checked).
+UNIT_NUMBERS = re.compile(r"10\^\d+(?:/\w+)?|/?\s?1\.73\s?m2?|\b[234]D\b")
 # Not after a letter or a dot, so "c1", "B31f" and the ".1" of "tabular.1" are
 # not numbers.
 NUMBER = re.compile(r"(?<![\w.])[-+−]?\d+(?:,\d{3})*(?:\.\d+)?")

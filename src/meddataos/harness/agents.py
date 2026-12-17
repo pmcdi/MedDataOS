@@ -584,7 +584,8 @@ def spawn_tool(
                         "description": (
                             "One question that stands alone: name the finding, test, "
                             "structure and dates in full, and say what to return. "
-                            "The agent sees nothing of this chat."
+                            "The agent sees nothing of this chat. Say what to "
+                            "find, not how: its skills choose the method."
                         ),
                     },
                     "context": {

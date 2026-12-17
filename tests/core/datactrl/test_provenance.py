@@ -74,6 +74,10 @@ def test_a_month_word_without_a_day_or_year_is_not_a_date():
 def test_unit_digits_signs_and_invented_numbers():
     # The 10 and 3 of 10^3/uL are part of the unit.
     assert unsupported("Platelets were 118 x 10^3/uL", PLATELETS) == []
+    # Dimensionality qualifiers like 2D/3D/4D are not numeric measurements,
+    # whereas lowercase "3d" (3 days) still counts as an unsupported number.
+    assert unsupported("Combined 3D volume is 118 mL on 2D/4D CT", PLATELETS) == []
+    assert unsupported("Follow-up in 3d showed platelets 118", PLATELETS) == ["3"]
     # A change of 19.1 may be written as a rise, and a fall without its sign.
     assert unsupported("AFP rose by 19.1 ng/mL", SERIES) == []
     assert unsupported("ALBI fell to 2.39", SCORE) == []
